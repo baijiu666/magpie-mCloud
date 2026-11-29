@@ -1,51 +1,39 @@
-// src/chat.mjs —— 一轮对话的编排：组提示词 → 打上游 → 切流 → 收工具调用
-//
-// 三层各管一件事，别混：
-//   protocol.mjs  帧怎么读
-//   prompt.mjs    消息怎么变文本
-//   chat.mjs      一次请求怎么跑完（含超长降级、工具解析）
-//
-// 这里没有全局状态：并发请求靠参数传，不靠单例 —— 多账号同时跑不会串号。
-
 import { UpstreamError, postChat } from "./api.mjs"
 import { DEFAULT_BUDGET, buildDialogue, buildSystemPrompt } from "./prompt.mjs"
 import { OVER_LIMIT_CODE, appendDelta, parseFrame, readSse } from "./protocol.mjs"
-import { createMarkerSplitter, extractToolCalls } from "./tools.mjs"
+import { TOOL_CALL_REMINDER, createMarkerSplitter, extractToolCalls } from "./tools.mjs"
 
-/** 字符 → token 的粗估（CJK 约 1 字 1 token，其它约 4 字符 1 token） */
+const HELD_OUTPUT_LIMIT = 64
+const BROKEN_MARKUP_PATTERN = /<\/?(?:arg_value|DSML|invoke|parameter)\b/i
+
 export function estimateTokens(text) {
-  const s = String(text || "")
-  if (!s) return 0
-  let cjk = 0
-  for (const ch of s) if (/[\u3400-\u9fff\uf900-\ufaff]/.test(ch)) cjk++
-  return Math.round(cjk + (s.length - cjk) / 4)
+  const sourceText = String(text || "")
+  if (!sourceText) return 0
+  let cjkCount = 0
+  for (const character of sourceText) if (/[\u3400-\u9fff\uf900-\ufaff]/.test(character)) cjkCount++
+  return Math.round(cjkCount + (sourceText.length - cjkCount) / 4)
 }
 
-/** 上游返回了非 SSE / 非 2xx：把错误体读成一个可翻译的 Error */
-export async function errorFromResponse(res) {
-  const text = await res.text().catch(() => "")
-  let json = null
+export async function errorFromResponse(upstreamResponse) {
+  const errorBodyText = await upstreamResponse.text().catch(() => "")
+  let errorBodyJson = null
   try {
-    json = JSON.parse(text)
-  } catch {
-    /* 保留原文 */
-  }
-  const message = String(json?.message || json?.msg || json?.error?.message || text.slice(0, 300) || `HTTP ${res.status}`)
-  return new UpstreamError(message, { status: res.status, code: String(json?.code || ""), body: text.slice(0, 2000) })
+    errorBodyJson = JSON.parse(errorBodyText)
+  } catch {}
+  const message = String(
+    errorBodyJson?.message ||
+      errorBodyJson?.msg ||
+      errorBodyJson?.error?.message ||
+      errorBodyText.slice(0, 300) ||
+      `HTTP ${upstreamResponse.status}`,
+  )
+  return new UpstreamError(message, {
+    status: upstreamResponse.status,
+    code: String(errorBodyJson?.code || ""),
+    body: errorBodyText.slice(0, 2000),
+  })
 }
 
-/**
- * 跑一轮。
- *
- * @param {{
- *   authorization: string, userId: string, messages: Array, tools?: Array,
- *   system?: string, thinking?: boolean, webSearch?: boolean, sessionId?: string,
- *   budget?: number, signal?: AbortSignal, fetchImpl?: typeof fetch,
- *   onDelta?: (t:string)=>void, onReasoning?: (t:string)=>void,
- * }} opts
- * @returns {Promise<{text:string, reasoning:string, toolCalls:Array, model:string,
- *   error:string, code:string, rejected:string[], budget:number, promptText:string}>}
- */
 export async function runTurn(opts) {
   const {
     authorization,
@@ -64,12 +52,13 @@ export async function runTurn(opts) {
   } = opts
 
   let budget = Number(opts.budget) || DEFAULT_BUDGET
+  let reminderUsed = false
   const maxRetry = 2
 
   for (let attempt = 0; ; attempt++) {
     const dialogue = buildDialogue(messages, { budget })
-    const promptText = buildSystemPrompt({ system, tools })
-    const { res } = await postChat({
+    const promptText = buildSystemPrompt({ system, tools }) + (reminderUsed ? `\n\n${TOOL_CALL_REMINDER}` : "")
+    const { res: upstreamResponse } = await postChat({
       authorization,
       userId,
       dialogue,
@@ -82,63 +71,88 @@ export async function runTurn(opts) {
       fetchImpl,
     })
 
-    const ctype = res.headers.get("content-type") || ""
-    if (!res.ok || ctype.includes("application/json")) throw await errorFromResponse(res)
-    if (!res.body) {
-      const err = new Error("上游没有返回流（body 为空）")
-      err.status = 502
-      throw err
+    const contentType = upstreamResponse.headers.get("content-type") || ""
+    if (!upstreamResponse.ok || contentType.includes("application/json"))
+      throw await errorFromResponse(upstreamResponse)
+    if (!upstreamResponse.body) {
+      const streamError = new Error("上游没有返回流（body 为空）")
+      streamError.status = 502
+      throw streamError
     }
 
-    const splitter = createMarkerSplitter({ enabled: tools.length > 0 })
-    let raw = "" // 拼起来的正文（上游给的是增量）
+    const holdsToolOutput = tools.length > 0
+    const splitter = createMarkerSplitter({ enabled: holdsToolOutput })
+    let accumulatedText = ""
     let reasoning = ""
     let error = ""
     let code = ""
     let model = ""
     let emitted = false
     let card = false
+    let heldOutput = ""
 
-    await readSse(res.body, (payload) => {
-      const f = parseFrame(payload)
-      if (!f || f.skip) return
-      if (f.error) {
-        error = f.error
-        code = f.code || ""
+    const flushHeldOutput = () => {
+      if (!heldOutput) return
+      onDelta(heldOutput)
+      emitted = true
+      heldOutput = ""
+    }
+
+    await readSse(upstreamResponse.body, (framePayload) => {
+      const frame = parseFrame(framePayload)
+      if (!frame || frame.skip) return
+      if (frame.error) {
+        error = frame.error
+        code = frame.code || ""
       }
-      if (f.model) model = f.model
-      if (f.card) card = true
-      if (f.reasoning && !error) {
-        reasoning = appendDelta(reasoning, f.reasoning)
-        onReasoning(f.reasoning)
+      if (frame.model) model = frame.model
+      if (frame.card) card = true
+      if (frame.reasoning && !error) {
+        reasoning = appendDelta(reasoning, frame.reasoning)
+        onReasoning(frame.reasoning)
       }
-      if (f.text) {
-        raw = appendDelta(raw, f.text)
-        const delta = splitter.push(raw)
-        if (delta) {
-          emitted = true
-          onDelta(delta)
+      if (frame.text) {
+        accumulatedText = appendDelta(accumulatedText, frame.text)
+        const deltaText = splitter.push(accumulatedText)
+        if (deltaText) {
+          if (!holdsToolOutput) {
+            emitted = true
+            onDelta(deltaText)
+          } else {
+            heldOutput += deltaText
+            if (heldOutput.length >= HELD_OUTPUT_LIMIT) flushHeldOutput()
+          }
         }
       }
     })
 
-    // 超长：上游是 200 + 帧里报错。此时若一个字都还没发出去，就缩预算重来（对客户端无缝）
     if (error && code === OVER_LIMIT_CODE && !emitted && attempt < maxRetry && budget > 2000) {
       budget = Math.max(2000, Math.floor(budget / 2))
       continue
     }
 
-    const tail = splitter.flush()
-    if (tail) {
-      emitted = true
-      onDelta(tail)
+    const flushedTail = splitter.flush()
+    if (flushedTail) heldOutput += flushedTail
+
+    const fullResponseText = splitter.text
+    const { calls, text, rejected } = extractToolCalls(fullResponseText, tools)
+    const heldLooksBroken = BROKEN_MARKUP_PATTERN.test(heldOutput)
+    const needsReminder =
+      !error &&
+      tools.length > 0 &&
+      calls.length === 0 &&
+      !reminderUsed &&
+      !emitted &&
+      (heldOutput === "" || heldLooksBroken || !text.trim())
+
+    if (needsReminder) {
+      reminderUsed = true
+      continue
     }
 
-    const full = splitter.text
-    const { calls, text, rejected } = extractToolCalls(full, tools)
+    if (holdsToolOutput) flushHeldOutput()
 
     return {
-      // 正文（标记已剥掉）。流式时这部分已经通过 onDelta 发出去了，这里是同一份
       text,
       reasoning,
       toolCalls: error ? [] : calls,

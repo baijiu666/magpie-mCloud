@@ -1,38 +1,40 @@
 # 云盘「AI 空间」协议笔记
 
-这个插件是照**证据**写的，不是照某个开源项目抄的。证据来源：
+本插件的每条实现都有证据。本插件不复制其他项目。证据来源有三处：
 
-1. 云盘 App `mCloud 13.4.1` 安装包里内嵌的 AI 前端（`assets/ai-helper.zip` → 541 个文件 / 13.6 MB，
-   Vue3 + Vite 打包的 SPA，核心包 `ai-helper/assets/index0adf787a.js`）；
-2. 直接对 `ai.yun.139.com`、`user-njs.yun.139.com`、`ypqy.mcloud.139.com` 的公开探测
-   （CORS、鉴权失败形状、路由存在性）；
-3. 本地假上游复现帧格式后的回归测试（`tests/helpers/fake-upstream.mjs`）。
+1. 云盘 App `mCloud 13.4.1` 安装包内嵌的 AI 前端。该前端在 `assets/ai-helper.zip` 里，含 541 个文件，共 13.6 MB。打包工具是 Vue3 和 Vite，产物是 SPA。核心包是 `ai-helper/assets/index0adf787a.js`。
+2. 对 `ai.yun.139.com`、`user-njs.yun.139.com` 和 `ypqy.mcloud.139.com` 的公开探测。探测项有三项：CORS、鉴权失败形状、路由存在性。
+3. 本地假上游复现帧格式后的回归测试。假上游在 `tests/helpers/fake-upstream.mjs`。
 
-下面每条都标了来源。行号 `@偏移` 指解包文件里的字节偏移（JS 是压缩过的单行）。
+下面每条都标了来源。行号 `@偏移` 指解包文件里的字节偏移。JS 文件是压缩过的单行文件。
 
 ## 一、通道
 
-| | 快速对话（灵犀） | MClaw |
+| 项目 | 快速对话（灵犀） | MClaw |
 |---|---|---|
-| 传输 | **SSE** `POST {ai}/api/outer/assistant/chat/v2/add` | **WebSocket** `wss://{host}/ws/agent/chat`（帧 `{type:"req",method:"chat.send",params}`） |
-| 区分 | — | `params.agentType:"mclaw"` + `params.agentId` |
+| 传输 | SSE | WebSocket |
+| 端点 | `{ai}/api/outer/assistant/chat/v2/add` | `wss://{host}/ws/agent/chat` |
+| 区分 | 无 | `params.agentType:"mclaw"` 和 `params.agentId` |
 | 历史 | `/assistant/chat/v2/list` | `/api/openclaw/chat/session/list` |
-| 门槛 | 账号权益 | 必须订购 MClaw 套餐（`rightStatus===1`），否则输入区禁用 |
+| 门槛 | 账号权益 | 必须订购 MClaw 套餐 |
 
-`chatMode`（`"lingxi"` / `"mclaw"`）存在 pinia 的 `aiConfig.common.chatMode`，不落 localStorage，
-由 JSBridge 交给 App 原生侧持有 —— 所以网页端拿不到这个状态。**本插件只做灵犀通道。**
+灵犀端点用 SSE，方法为 POST。MClaw 的帧形状是 `{type:"req",method:"chat.send",params}`。
+
+MClaw 帧用 `params.agentType:"mclaw"` 区分。该帧还带 `params.agentId`。
+
+灵犀通道的门槛是账号权益。MClaw 通道要求账号订购 MClaw 套餐。`rightStatus===1` 表示已订购。账号未订购时，输入区禁用。
+
+`chatMode` 的值是 `"lingxi"` 或 `"mclaw"`。该状态存在 pinia 的 `aiConfig.common.chatMode`，不写入 localStorage。该状态由 JSBridge 交给 App 原生侧持有。因此网页端读不到这个状态。**本插件只实现灵犀通道。**
 
 ## 二、对话请求
 
-`POST ${login_tokenInfo.routerMap.ai}/api/outer/assistant/chat/v2/add`
-（`ai.yun.139.com` 是兜底常量 `PROD_AI_BASE`，见 @123537、@3113669）
+请求路径是 `POST ${login_tokenInfo.routerMap.ai}/api/outer/assistant/chat/v2/add`。`ai.yun.139.com` 是兜底常量 `PROD_AI_BASE`，见 @123537 和 @3113669。
 
-请求头：`Authorization: Basic base64(前缀:手机号:令牌)`、`x-yun-api-version: v1`、
-`x-yun-app-channel: <sourceChannel>`、`x-yun-client-info`、`x-yun-tid`（每请求 UUID）、
-`Accept: text/event-stream`。
-**版本头是分接口的**：对话/上传 v1，`config` 系列必须 v2。
+请求头如下：`Authorization: Basic base64(前缀:手机号:令牌)`、`x-yun-api-version: v1`、`x-yun-app-channel: <sourceChannel>`、`x-yun-client-info`、`x-yun-tid`、`Accept: text/event-stream`。
 
-请求体（外层 + `dialogueInput` 共 18 个字段，本插件只填需要的）：
+`x-yun-tid` 每次请求用一个 UUID。版本头按接口区分：对话和上传用 v1，`config` 系列必须用 v2。
+
+请求体外层和 `dialogueInput` 共 18 个字段。本插件只填需要的字段。
 
 ```jsonc
 {
@@ -59,12 +61,11 @@
 }
 ```
 
-**没有模型字段**。模型是账号级设置，改它要另调 `POST /api/outer/assistant/chat/config`
-（`{userId, sourceChannel, modelType}`；13.4.1 的 App 已改用 `/api/adapter/assistant/agent/config/set`）。
+请求体没有模型字段。模型是账号级设置。改模型必须另调 `POST /api/outer/assistant/chat/config`。该请求的字段是 `{userId, sourceChannel, modelType}`。13.4.1 版的 App 已改用 `/api/adapter/assistant/agent/config/set`。
 
 ## 三、响应
 
-`text/event-stream`，逐行 `data: {…}`：
+响应类型是 `text/event-stream`。每行一个 `data: {…}`。
 
 ```jsonc
 { "success": true, "data": {
@@ -74,70 +75,62 @@
     "sessionId": "…", "dialogueId": "…", "isTypeWriteEnd": true } }
 ```
 
-三个坑（都是真令牌实测踩出来的）：
+用真令牌实测，发现三个问题。
 
-1. **`outContent` / `reasoningContent` 是增量，不是累计全文** —— 一句话会被切成十几个帧，
-   拼起来才是完整回答；当成累计处理的话，每条回答只剩最后一小段，工具标记也会被切碎
-   （看起来像「模型不肯调用工具」，其实是自己把标记丢了）。实测：18 帧拼接后是完整句子，
-   取最长帧只有半句。
-2. 失败也可能是 **HTTP 200**：`{success:false, code, message}`（输入超长 = `10030301`）；
-3. `flowResult.errorMessage` 在正常响应里也可能是状态描述（"请求成功"），只在明显是失败时才算错误。
+1. `outContent` 和 `reasoningContent` 是增量，不是累计全文。一句话会被切成十几个帧。把所有帧拼起来才是完整回答。把增量当成累计处理，每条回答只剩最后一小段。工具标记也会被切碎。表面看起来像模型不肯调用工具，实际原因是自己丢了标记。实测结果：18 帧拼接后是完整句子。只取最长帧只有半句。
+2. 失败响应也可以用 HTTP 200 返回。失败帧的形状是 `{success:false, code, message}`。输入超长的 code 是 `10030301`。
+3. `flowResult.errorMessage` 在正常响应里也可能是状态描述，例如 `"请求成功"`。只有明显失败时，才把该字段当错误。
 
-`finishReason:"stop"`（或 `isTypeWriteEnd`）才是收尾。真实模型名只在 `flowResult.modelType` 里。
+收尾标志是 `finishReason:"stop"`，或者 `isTypeWriteEnd`。真实模型名只在 `flowResult.modelType` 里。
 
-## 四、错误形状（实测）
+## 四、错误形状
 
-| 情况 | 上游 |
+本节内容全部来自实测。
+
+| 情况 | 上游响应 |
 |---|---|
-| 令牌不认 | 带 `x-yun-api-version` → **HTTP 406 + `code 01000002`「鉴权失败」**；不带该头 → 200 + `01000005` |
-| 模型不在白名单 | `code 01000001`（与「编个假模型名」同码） |
-| 输入超长 | 200 + 帧里 `code 10030301` |
-| 路由存在、方法不对 | 405 + `Allow: POST` |
+| 令牌不认 | 带 `x-yun-api-version` 时返回 HTTP 406 和 `code 01000002`「鉴权失败」 |
+| 令牌不认 | 不带 `x-yun-api-version` 时返回 HTTP 200 和 `01000005` |
+| 模型不在白名单 | `code 01000001`，与假模型名同码 |
+| 输入超长 | HTTP 200，帧里 `code 10030301` |
+| 路由存在、方法不对 | HTTP 405，带 `Allow: POST` |
 
-406 这条最容易踩：当成「上游故障」就会一直重试换号，而正确动作是把账号标成要重新登录。
+406 这条最容易误判。把 406 当成上游故障，插件就会一直重试并换号。正确的动作是把账号标成需要重新登录。
 
 ## 五、三个开关
 
-| 开关 | 请求级 | 账号级 | 语义 |
+| 开关 | 请求级字段 | 账号级字段 | 语义 |
 |---|---|---|---|
-| 深度思考 | `enableModelThinking` | `modelThinkingStatus` | 布尔，**没有强度档位**；档位是客户端概念 |
-| 联网搜索 | `enableForceNetworkSearch` | `networkSearchStatus` | 布尔；传 `false` 是正常值（App 也这么传） |
-| 模型 | —（请求体里没有） | `modelType` | 账号级，切完全局生效 |
+| 深度思考 | `enableModelThinking` | `modelThinkingStatus` | 布尔值。没有强度档位。档位是客户端概念 |
+| 联网搜索 | `enableForceNetworkSearch` | `networkSearchStatus` | 布尔值。传 `false` 是正常值。App 也这么传 |
+| 模型 | 请求体里没有该字段 | `modelType` | 账号级。切换后全局生效 |
 
-App 默认：**联网开、深度思考关**（@2036595、@2041591）。每个模型带 `enableSetThinking` /
-`enableNetworkSearch`，模型不支持时请求里也是 `false` —— 所以「给不支持的模型挂思考档位」是误导，
-本插件按能力位决定挂不挂（`src/models.mjs`）。
+App 的默认值是联网搜索开、深度思考关，见 @2036595 和 @2041591。每个模型带 `enableSetThinking` 和 `enableNetworkSearch` 两个能力位。模型不支持某项能力时，请求里的对应字段也是 `false`。因此给不支持的模型提供思考档位会造成误解。本插件按能力位决定是否提供思考开关，见 `src/models.mjs`。
 
-## 六、工具调用：没有原生协议
+## 六、工具调用
 
-穷举过：`tool_choice` / `tool_calls` / `function_call` / `functionCall` 在 8 个非 legacy bundle 里
-**0 命中**；`\btools\b` 只有 2 处，都是 URL。工具在协议里是**服务端 → 客户端单向**的展示块：
+工具调用没有原生协议。本节结论来自穷举搜索。`tool_choice`、`tool_calls`、`function_call` 和 `functionCall` 在 8 个非 legacy bundle 里 0 命中。`\btools\b` 只有 2 处命中，两处都是 URL。
+
+工具在协议里只是展示块。方向是服务端到客户端，单向：
 
 ```
 blockType:"tool" → toolCode / subToolCode → toolCallId → title / content / phase / done
 （见过 rag_tool / web_search / universal_search / exec_shell / use_skill …）
 ```
 
-所以本插件用「提示词约定 + 文本标记」自己实现工具调用（`src/tools.mjs`）：
-把客户端声明的工具写成清单塞进 `prompt`，解析模型的 `<tool_call>…</tool_call>` 成标准
-`tool_calls` 交给客户端执行，再把结果回灌进下一轮 `dialogue`。这一路的正确性由
-`tests/tools.test.mjs` + `tests/chat.test.mjs` + `tests/plugin.test.mjs` 覆盖。
+本插件用提示词约定和文本标记实现工具调用，见 `src/tools.mjs`。插件把客户端声明的工具写成清单，放进 `prompt`。插件把模型输出的 `<tool_call>…</tool_call>` 解析成标准 `tool_calls`，交给客户端执行。插件再把执行结果回灌到下一轮 `dialogue`。这条路径的正确性由 `tests/tools.test.mjs`、`tests/chat.test.mjs` 和 `tests/plugin.test.mjs` 覆盖。
 
-## 七、额度（「剩余 50万 T」）
+## 七、额度
 
-- 前端 `tokenBalance = benefitValue - benefitUsed`，`>=1e4` 折成「万」（500000 → 「50万」），
-  侧栏文案「本月 Token 已消耗 X，剩余 Y」（@261731）。
-- 数据来自权益平台：
-  `POST https://ypqy.mcloud.139.com/isbo2/openApi/queryAvailableBenefitV2`
-  body `{account:{userDomainId}, benefitNo:"RHR135"}` →
-  `userAvailableBenefitList[].{benefitValue, benefitUsed}`；
-  `…/queryMonthlyTokenConsumption` → `totalTokens`。
-- MClaw 另烧一份 token（余额字段 `RHR135` 同一套），与灵犀对话共用。
+前端按 `tokenBalance = benefitValue - benefitUsed` 计算余额。余额 `>=1e4` 时折成「万」，例如 500000 显示为「50万」。侧栏文案是「本月 Token 已消耗 X，剩余 Y」，见 @261731。
 
-## 八、附件（图片 / 文档）
+数据来自权益平台。调用是 `POST https://ypqy.mcloud.139.com/isbo2/openApi/queryAvailableBenefitV2`。请求体是 `{account:{userDomainId}, benefitNo:"RHR135"}`。响应字段是 `userAvailableBenefitList[].benefitValue` 和 `userAvailableBenefitList[].benefitUsed`。另一个接口 `…/queryMonthlyTokenConsumption` 返回 `totalTokens`。
 
-上游的 `dialogueInput.attachment.fileList[]` 只认**个人云盘里的 fileId**，base64 或外链一律无效。
-所以要先把文件传进用户自己的云盘（目录 `AI空间/AI助手/对话文件`，与 App 一致），再引用：
+MClaw 另外用一份 token。余额字段与灵犀相同，都是 `RHR135`。两个通道共用同一份余额。
+
+## 八、附件
+
+上游的 `dialogueInput.attachment.fileList[]` 只认个人云盘里的 fileId。base64 和外链一律无效。因此必须先把文件传进用户自己的云盘，目录是 `AI空间/AI助手/对话文件`，与 App 一致。上传步骤如下：
 
 ```
 ① POST https://personal-kd-njs.yun.139.com/hcy/file/create
@@ -150,7 +143,7 @@ blockType:"tool" → toolCode / subToolCode → toolCallId → title / content /
 ③ POST …/hcy/file/complete {fileId, uploadId, contentHash, contentHashAlgorithm:"sha256", size}
 ```
 
-引用方式：
+引用方式如下：
 
 ```jsonc
 "dialogueInput": { "attachment": {
@@ -159,66 +152,68 @@ blockType:"tool" → toolCode / subToolCode → toolCallId → title / content /
 } }
 ```
 
-三个注意点：
+使用附件时注意三点。
 
-1. **文件名必须带内容哈希**：上游按名字去重，不同内容同名会被「秒传」成同一份（本插件用
-   `ai_<sha256前12><ext>`）；
-2. **只挂本轮的附件**：历史图片每轮重传既慢又会在云盘里堆同名文件，正文里用 `[图片]` 占位即可；
-3. 带附件的那一轮，上游会交给识图/文档模型处理，思考开关可能不生效（App 侧固定这样）。
+1. 文件名必须带内容哈希。上游按文件名去重。内容不同但文件名相同时，上游会把它秒传成同一份。本插件的文件名格式是 `ai_<sha256前12><ext>`。
+2. 只挂本轮的附件。历史图片每轮重传很慢，还会在云盘里堆积同名文件。正文里用 `[图片]` 占位就可以。
+3. 带附件的那一轮由上游交给识图模型或文档模型处理。这时思考开关可能不生效。App 侧固定这样。
 
-实现见 `src/upload.mjs`，测试见 `tests/upload.test.mjs`（三步、秒传、同内容去重、历史不重传）。
+实现在 `src/upload.mjs`。测试在 `tests/upload.test.mjs`，覆盖三步上传、秒传、同内容去重和历史不重传。
 
-## 九、登录态存在哪（决定了「浏览器登录」怎么做）
+## 九、登录态存放位置
 
-- 云盘**网页版**（`yun.139.com/w/`，Vue2 打包成 `static/js/app.*.js`）把登录态放在
-  `window.MCloudVM.$store.state.auth`（`{token, authToken, accountPhone, …}`），
-  落盘方式是 **cookie**：`setToken → document.cookie`，cookie 名是 `token` / `auth_token` /
-  `skey` / `a_k`（实测这些 cookie 是非 HttpOnly，`document.cookie` 能读到）。
-- **App 内嵌的 AI 前端**（`ai-helper`）用的是 localStorage 的 `login_tokenInfo`
-  （`token` / `userDomainId` / `account` / `routerMap`）—— 两套不一致，所以插件两条都要试。
-- **不能直接读 Chrome 的 cookie 库**：运行期间文件被独占（复制都失败），值还用系统密钥加密
-  （DPAPI / App-Bound），插件解不开。所以浏览器登录走的是「开一个受控窗口 + CDP 问页面」：
-  临时 profile 里登录一次，用 `Runtime.evaluate` 读 Vuex、用 `Storage.getCookies` 兜底，
-  拿到令牌即关窗口删 profile。
+下面两套登录态决定浏览器登录的实现方式。
 
-## 十、模型可用性（真令牌逐个实测）
+云盘网页版的地址是 `yun.139.com/w/`。该网页用 Vue2 打包，产物是 `static/js/app.*.js`。网页把登录态放在 `window.MCloudVM.$store.state.auth`，字段有 `token`、`authToken`、`accountPhone` 等。网页把登录态写进 cookie，路径是 `setToken → document.cookie`。cookie 名是 `token`、`auth_token`、`skey` 和 `a_k`。实测这些 cookie 是非 HttpOnly，`document.cookie` 能读到。
 
-拿一个普通个人账号，把「完整目录 28 个」逐个切过去、再真发一句话看谁在回答（2026-11-29）：
+App 内嵌的 AI 前端 `ai-helper` 用 localStorage 的 `login_tokenInfo`。该对象的字段有 `token`、`userDomainId`、`account` 和 `routerMap`。这两套登录态不一致。因此插件两条路径都要试。
+
+插件不能直接读 Chrome 的 cookie 库。Chrome 运行期间该文件被独占，复制都失败。文件里的值还用系统密钥加密，算法是 DPAPI 或 App-Bound。插件解不开。因此浏览器登录用受控窗口，并用 CDP 问页面。在临时 profile 里登录一次。插件用 `Runtime.evaluate` 读 Vuex。读不到时用 `Storage.getCookies` 兜底。插件拿到令牌后关闭窗口，并删除 profile。
+
+## 十、模型可用性
+
+2026-11-29 用一个普通个人账号实测。完整目录有 28 个模型。把 28 个模型逐个切换，再各发一句话，看哪个模型在回答。
 
 | 结果 | 数量 | 说明 |
 |---|---|---|
-| ✅ 可用 | **13** | 恰好等于 `chat/config/get` 的 `modelList` 白名单 |
-| ✗ `01000001 参数错误` | 15 | 只在完整目录里：Kimi-K3 / Kimi-K3.1-Pro / MiniMax-M3 / DeepSeek-R1 系列 / V3.2 / 私有化专属 … |
+| 可用 | 13 | 等于 `chat/config/get` 的 `modelList` 白名单数量 |
+| `01000001 参数错误` | 15 | 只在完整目录里，不在白名单里 |
 
-- 可用清单：`blian_qwen38_max`、`huoshan_deepseek_v4_1_flash`、`huoshan_glm_5_3`、
-  `blian_qwen38_flash`、`blian_deepseek_v4_pro`、`blian_deepseek_v4_flash`、`blian_qwen37_plus`、
-  `blian_qwen36_plus`、`blian_qwen35_plus`、`vlm_huoshan_2_0_lite_thinking_vision`、
-  `vlm_huoshan_2_0_mini_thinking_vision`、`moma_glm_5_2`、`jiutian`
-- **新接口 `/api/adapter/assistant/agent/config/set` 会说 success，但不生效**：切完再发消息，
-  `flowResult.modelType` 仍然是原模型 —— 所以「开关说成功」不能当数，得看实际回答的是谁。
-- 白名单是**账号级**的：同一台手机 App 里能看到 Kimi，不等于这个号能切（App 展示的是目录）。
+返回 `01000001` 的 15 个模型包括：Kimi-K3、Kimi-K3.1-Pro、MiniMax-M3、DeepSeek-R1 系列、V3.2、私有化专属等。
+
+- 可用的 13 个模型：`blian_qwen38_max`、`huoshan_deepseek_v4_1_flash`、`huoshan_glm_5_3`、`blian_qwen38_flash`、`blian_deepseek_v4_pro`、`blian_deepseek_v4_flash`、`blian_qwen37_plus`、`blian_qwen36_plus`、`blian_qwen35_plus`、`vlm_huoshan_2_0_lite_thinking_vision`、`vlm_huoshan_2_0_mini_thinking_vision`、`moma_glm_5_2`、`jiutian`。
+
+新接口 `/api/adapter/assistant/agent/config/set` 会返回 success，但不生效。切换完成后再发消息，`flowResult.modelType` 仍然是原模型。因此 success 不能当证据。必须看实际回答的模型。
+
+白名单是账号级的。在同一台手机的 App 里能看到 Kimi，不等于这个账号能切到 Kimi。App 展示的是完整目录。
 
 ## 十一、能力边界
 
 | 能力 | 状态 |
 |---|---|
-| 流式对话 / 思考内容 | ✅ 本插件实现并有测试 |
-| 工具调用（模拟后转标准 tool_calls） | ✅ 本插件实现并有测试 |
-| 模型清单（账号白名单 + 能力位） | ✅ |
-| 额度卡片 | ✅（读不到就只报令牌有效期） |
-| 图片 / 文档附件 | ✅ 已实现（三步上传 → `attachment`），假上游全覆盖；真机未实测 |
-| MClaw 智能体 | ❌ 不做（订阅制 + WebSocket 智能体协议 + 工具全在服务端） |
-| 网页版里用 | ❌ 网页版没有 AI 入口（53 个 JS 全扫 0 命中） |
+| 流式对话和思考内容 | 已实现，有测试 |
+| 工具调用，模拟后转标准 `tool_calls` | 已实现，有测试 |
+| 模型清单，账号白名单加能力位 | 已实现 |
+| 额度卡片 | 已实现 |
+| 图片和文档附件 | 已实现，真机未实测 |
+| MClaw 智能体 | 不做 |
+| 网页版里使用 | 不支持 |
 
-## 十二、源码里的兼容口子
+额度卡片读不到数据时，只报令牌有效期。
 
-| 环境变量 | 默认 | 说明 |
+图片和文档附件已实现三步上传，再转成 `attachment`。假上游全覆盖，真机未实测。
+
+本插件不做 MClaw 智能体。原因有三点：MClaw 是订阅制。MClaw 用 WebSocket 智能体协议。工具全部在服务端。
+
+网页版没有 AI 入口。53 个 JS 文件全部扫描，0 命中。
+
+## 十二、环境变量
+
+| 环境变量 | 默认值 | 说明 |
 |---|---|---|
-| `MCLOUD_AI_BASE` | `https://ai.yun.139.com` | 对话网关（灰度环境用登录响应里的 `routerMap.ai`） |
+| `MCLOUD_AI_BASE` | `https://ai.yun.139.com` | 对话网关。灰度环境用登录响应里的 `routerMap.ai` |
 | `MCLOUD_USER_BASE` | `https://user-njs.yun.139.com` | 换 userId 的网关 |
-| `MCLOUD_BENEFIT_BASE` | `https://ypqy.mcloud.139.com` | 权益/额度 |
-| `MCLOUD_SOURCE_CHANNEL` | `101` | 渠道号（App 13.4.1 在云盘里上报 `10104`） |
-| `MCLOUD_H5_VERSION` | `2.4.2` | `versionInfo.h5Version`（App 13.4.1 内嵌 `3.5.0`） |
-| `MCLOUD_PERSONAL_BASE` | `https://personal-kd-njs.yun.139.com` | 个人云盘（附件上传） |
-
-
+| `MCLOUD_BENEFIT_BASE` | `https://ypqy.mcloud.139.com` | 权益和额度 |
+| `MCLOUD_SOURCE_CHANNEL` | `101` | 渠道号。App 13.4.1 在云盘里上报 `10104` |
+| `MCLOUD_H5_VERSION` | `2.4.2` | `versionInfo.h5Version`。App 13.4.1 内嵌 `3.5.0` |
+| `MCLOUD_PERSONAL_BASE` | `https://personal-kd-njs.yun.139.com` | 个人云盘，用于附件上传 |

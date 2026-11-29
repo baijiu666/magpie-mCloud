@@ -1,44 +1,34 @@
-// src/credential.mjs —— 用户粘进来的是什么，我们得都能认
-//
-// 上游要的是 `Authorization: Basic base64(前缀:手机号:令牌)`。用户在浏览器/抓包里看到的
-// 可能是整条 Basic、可能只有 base64 本体、可能是 `mobile:138…:令牌` 这样的明文三段，
-// 也可能连着 `curl` 命令一起粘过来。这里全部收敛成一条，认不出就明确说缺什么。
-
 const BASIC_RE = /Basic\s+([A-Za-z0-9+/=]{16,})/i
 
-/** 前缀实测 `mobile` 与 `pc` 都可用 */
-const PREFIX_OK = new Set(["mobile", "pc"])
+const ALLOWED_PREFIXES = new Set(["mobile", "pc"])
 
-function b64encode(str) {
-  // Node 与浏览器都有 Buffer；插件跑在 Node 上
-  return Buffer.from(str, "utf8").toString("base64")
+function base64Encode(text) {
+  return Buffer.from(text, "utf8").toString("base64")
 }
 
-function b64decode(str) {
+function base64Decode(text) {
   try {
-    return Buffer.from(str, "base64").toString("utf8")
+    return Buffer.from(text, "base64").toString("utf8")
   } catch {
     return ""
   }
 }
 
-/** 令牌里可能藏着 13 位毫秒时间戳（到期时间），有就取出来做提示 */
-function expiresFrom(token) {
-  for (const seg of String(token).split(/[|,;]/)) {
-    if (/^\d{13}$/.test(seg.trim())) {
-      const ms = Number(seg.trim())
-      if (ms > Date.UTC(2015, 0, 1) && ms < Date.UTC(2100, 0, 1)) return new Date(ms).toISOString()
+function expiryFromToken(token) {
+  for (const segment of String(token).split(/[|,;]/)) {
+    if (/^\d{13}$/.test(segment.trim())) {
+      const epochMillis = Number(segment.trim())
+      if (epochMillis > Date.UTC(2015, 0, 1) && epochMillis < Date.UTC(2100, 0, 1)) return new Date(epochMillis).toISOString()
     }
   }
   return null
 }
 
-/** `Basic xxx` → {prefix, account, token, expiresAt}；不是三段式就 null */
 export function parseBasic(value) {
-  const m = BASIC_RE.exec(String(value || ""))
-  if (!m) return null
-  const decoded = b64decode(m[1])
-  const parts = decoded.split(":")
+  const basicMatch = BASIC_RE.exec(String(value || ""))
+  if (!basicMatch) return null
+  const decodedValue = base64Decode(basicMatch[1])
+  const parts = decodedValue.split(":")
   if (parts.length < 3) return null
   const [prefix, account, ...rest] = parts
   if (!account || !rest.length) return null
@@ -47,47 +37,43 @@ export function parseBasic(value) {
     prefix: (prefix || "mobile").toLowerCase(),
     account,
     token,
-    authorization: `Basic ${m[1]}`,
-    expiresAt: expiresFrom(token),
+    authorization: `Basic ${basicMatch[1]}`,
+    expiresAt: expiryFromToken(token),
   }
 }
 
-/**
- * 把用户粘的东西归一成一条可用的 Basic。
- * @returns {{ok:true, credential:{authorization:string, prefix:string, account:string, token:string, expiresAt:string|null}}
- *          | {ok:false, message:string}}
- */
-export function normalizeCredential(raw) {
-  const text = String(raw || "").trim()
-  if (!text) return { ok: false, message: "还没有令牌：把云盘登录响应里的 Basic 令牌粘进来" }
+export function normalizeCredential(rawInput) {
+  const pastedText = String(rawInput || "").trim()
+  if (!pastedText) return { ok: false, message: "还没有令牌：把云盘登录响应里的 Basic 令牌粘进来" }
 
-  // ① 整条 Basic（可能夹在一大段抓包文本里）
-  const direct = parseBasic(text)
-  if (direct) return done(direct)
+  const directCredential = parseBasic(pastedText)
+  if (directCredential) return acceptedCredential(directCredential)
 
-  // ② 裸 base64：自己拼一段 Basic 再试
-  const tokenish = text.match(/[A-Za-z0-9+/=]{24,}/)
-  if (tokenish && !text.includes(":")) {
-    const asBasic = parseBasic(`Basic ${tokenish[0]}`)
-    if (asBasic) return done(asBasic)
+  const base64Candidate = pastedText.match(/[A-Za-z0-9+/=]{24,}/)
+  if (base64Candidate && !pastedText.includes(":")) {
+    const decodedCandidate = parseBasic(`Basic ${base64Candidate[0]}`)
+    if (decodedCandidate) return acceptedCredential(decodedCandidate)
   }
 
-  // ③ 明文三段 `mobile:13800138000:令牌`
-  const parts = text.split(":")
-  if (parts.length >= 3) {
-    const [prefix, account, ...rest] = parts
+  const textParts = pastedText.split(":")
+  if (textParts.length >= 3) {
+    const [prefix, account, ...rest] = textParts
     if (/^1[3-9]\d{9}$/.test(account.trim())) {
-      const p = PREFIX_OK.has(prefix.trim().toLowerCase()) ? prefix.trim().toLowerCase() : "mobile"
+      const normalizedPrefix = ALLOWED_PREFIXES.has(prefix.trim().toLowerCase()) ? prefix.trim().toLowerCase() : "mobile"
       const token = rest.join(":").trim()
       if (token) {
-        const decoded = { prefix: p, account: account.trim(), token, authorization: `Basic ${b64encode(`${p}:${account.trim()}:${token}`)}` }
-        return done(decoded)
+        const plainCredential = {
+          prefix: normalizedPrefix,
+          account: account.trim(),
+          token,
+          authorization: `Basic ${base64Encode(`${normalizedPrefix}:${account.trim()}:${token}`)}`,
+        }
+        return acceptedCredential(plainCredential)
       }
     }
   }
 
-  // ④ 只给了手机号：说清楚还缺什么
-  if (/^1[3-9]\d{9}$/.test(text)) {
+  if (/^1[3-9]\d{9}$/.test(pastedText)) {
     return { ok: false, message: "只看到手机号，还缺令牌：需要整条 `Basic …`，或 `mobile:手机号:令牌`" }
   }
   return {
@@ -96,7 +82,7 @@ export function normalizeCredential(raw) {
   }
 }
 
-function done({ prefix, account, token, authorization }) {
+function acceptedCredential({ prefix, account, token, authorization }) {
   return {
     ok: true,
     credential: {
@@ -104,31 +90,28 @@ function done({ prefix, account, token, authorization }) {
       prefix,
       account,
       token,
-      expiresAt: expiresFrom(token),
+      expiresAt: expiryFromToken(token),
     },
   }
 }
 
-/** 本地判断是否已过期（省一次注定失败的往返） */
 export function isExpired(credential) {
-  const at = credential?.expiresAt
-  if (!at) return false
-  const t = Date.parse(at)
-  return Number.isFinite(t) ? t <= Date.now() : false
+  const expiresAt = credential?.expiresAt
+  if (!expiresAt) return false
+  const expiryTime = Date.parse(expiresAt)
+  return Number.isFinite(expiryTime) ? expiryTime <= Date.now() : false
 }
 
-/** 手机号打码，卡片与日志里都不出现完整号码 */
 export function maskPhone(value) {
-  const m = /1[3-9]\d{9}/.exec(String(value || "").replace(/[\s-]/g, ""))
-  if (!m) return ""
-  const p = m[0]
-  return `${p.slice(0, 3)}****${p.slice(7)}`
+  const phoneMatch = /1[3-9]\d{9}/.exec(String(value || "").replace(/[\s-]/g, ""))
+  if (!phoneMatch) return ""
+  const phoneDigits = phoneMatch[0]
+  return `${phoneDigits.slice(0, 3)}****${phoneDigits.slice(7)}`
 }
 
-/** 卡片上显示谁在用 */
 export function accountLabel(credential) {
-  const masked = maskPhone(credential?.account)
-  if (masked) return masked
-  const tail = String(credential?.token || "").slice(-4)
-  return tail ? `令牌 …${tail}` : ""
+  const maskedPhone = maskPhone(credential?.account)
+  if (maskedPhone) return maskedPhone
+  const tokenTail = String(credential?.token || "").slice(-4)
+  return tokenTail ? `令牌 …${tokenTail}` : ""
 }

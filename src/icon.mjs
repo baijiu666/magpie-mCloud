@@ -1,6 +1,4 @@
-// src/icon.mjs —— 插件图标（SVG data URI，≤1MB）
-
-const SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+const svgMarkup = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
   <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
     <stop offset="0" stop-color="#2f6bff"/><stop offset="1" stop-color="#16b6ff"/>
   </linearGradient></defs>
@@ -12,4 +10,4 @@ const SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="
   <circle cx="30" cy="33.5" r="2" fill="#2f6bff" fill-opacity="0.4"/>
 </svg>`
 
-export const ICON = `data:image/svg+xml;base64,${Buffer.from(SVG, "utf8").toString("base64")}`
+export const ICON = `data:image/svg+xml;base64,${Buffer.from(svgMarkup, "utf8").toString("base64")}`

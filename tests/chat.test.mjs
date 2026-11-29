@@ -1,5 +1,3 @@
-// tests/chat.test.mjs —— 一轮对话：流式、思考、超长降级、工具往返
-
 import assert from "node:assert/strict"
 import test, { after } from "node:test"
 
@@ -7,78 +5,83 @@ import { basicToken, frame, startFakeUpstream, stopFrame } from "./helpers/fake-
 
 const TOKEN = basicToken({ phone: "13800138000", secret: "chat00001" })
 
-const fake = await startFakeUpstream()
-after(() => fake.close())
-process.env.MCLOUD_AI_BASE = fake.url
-process.env.MCLOUD_USER_BASE = fake.url
-process.env.MCLOUD_BENEFIT_BASE = fake.url
+const fakeUpstream = await startFakeUpstream()
+after(() => fakeUpstream.close())
+process.env.MCLOUD_AI_BASE = fakeUpstream.url
+process.env.MCLOUD_USER_BASE = fakeUpstream.url
+process.env.MCLOUD_BENEFIT_BASE = fakeUpstream.url
 
 const { runTurn } = await import("../src/chat.mjs")
 const { UpstreamError } = await import("../src/api.mjs")
 
-const USER = [{ role: "user", content: "你好" }]
+const USER_MESSAGES = [{ role: "user", content: "你好" }]
 
-function sse(handler) {
-  fake.setChatHandler((body, req, res) => {
-    res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8" })
-    handler(body, req, res)
-    res.end()
+function sse(sseHandler) {
+  fakeUpstream.setChatHandler((requestBody, requestObject, responseObject) => {
+    responseObject.writeHead(200, { "content-type": "text/event-stream; charset=utf-8" })
+    sseHandler(requestBody, requestObject, responseObject)
+    responseObject.end()
   })
 }
 
 test("流式：正文按增量回调，累计全文在 text 里", async () => {
-  sse((_b, _q, res) => {
-    res.write(frame("你"))
-    res.write(frame("好"))
-    res.write(frame("！", { finishReason: "stop" }))
+  sse((_requestBody, _requestObject, responseObject) => {
+    responseObject.write(frame("你"))
+    responseObject.write(frame("好"))
+    responseObject.write(frame("！", { finishReason: "stop" }))
   })
-  const deltas = []
-  const r = await runTurn({ authorization: TOKEN, userId: "u1", messages: USER, onDelta: (t) => deltas.push(t) })
-  assert.deepEqual(deltas, ["你", "好", "！"])
-  assert.equal(r.text, "你好！")
-  assert.equal(r.error, "")
+  const deltaTexts = []
+  const turnResult = await runTurn({
+    authorization: TOKEN,
+    userId: "u1",
+    messages: USER_MESSAGES,
+    onDelta: (deltaText) => deltaTexts.push(deltaText),
+  })
+  assert.deepEqual(deltaTexts, ["你", "好", "！"])
+  assert.equal(turnResult.text, "你好！")
+  assert.equal(turnResult.error, "")
 })
 
 test("流式：思考内容走 onReasoning，不进正文", async () => {
-  sse((_b, _q, res) => {
-    res.write(frame("", { reasoningContent: "先想" }))
-    res.write(frame("", { reasoningContent: "一想" }))
-    res.write(frame("答案", { finishReason: "stop" }))
+  sse((_requestBody, _requestObject, responseObject) => {
+    responseObject.write(frame("", { reasoningContent: "先想" }))
+    responseObject.write(frame("", { reasoningContent: "一想" }))
+    responseObject.write(frame("答案", { finishReason: "stop" }))
   })
-  const think = []
-  const body = []
-  const r = await runTurn({
+  const reasoningTexts = []
+  const bodyTexts = []
+  const turnResult = await runTurn({
     authorization: TOKEN,
     userId: "u1",
-    messages: USER,
-    onReasoning: (t) => think.push(t),
-    onDelta: (t) => body.push(t),
+    messages: USER_MESSAGES,
+    onReasoning: (reasoningText) => reasoningTexts.push(reasoningText),
+    onDelta: (deltaText) => bodyTexts.push(deltaText),
   })
-  assert.deepEqual(think, ["先想", "一想"])
-  assert.deepEqual(body, ["答案"])
-  assert.equal(r.reasoning, "先想一想")
+  assert.deepEqual(reasoningTexts, ["先想", "一想"])
+  assert.deepEqual(bodyTexts, ["答案"])
+  assert.equal(turnResult.reasoning, "先想一想")
 })
 
 test("请求体：账号、渠道、思考/搜索布尔位、h5 版本都写全", async () => {
-  sse((_b, _q, res) => {
-    res.write(frame("好", { finishReason: "stop" }))
+  sse((_requestBody, _requestObject, responseObject) => {
+    responseObject.write(frame("好", { finishReason: "stop" }))
   })
-  await runTurn({ authorization: TOKEN, userId: "u-42", messages: USER, thinking: true, webSearch: true })
-  const sent = fake.chats().at(-1)
-  assert.equal(sent.body.userId, "u-42")
-  assert.equal(sent.body.applicationType, "chat")
-  assert.equal(sent.body.dialogueInput.enableModelThinking, true)
-  assert.equal(sent.body.dialogueInput.enableForceNetworkSearch, true)
-  assert.equal(sent.body.dialogueInput.enableAllNetworkSearch, false)
-  assert.ok(sent.body.dialogueInput.versionInfo.h5Version)
-  assert.match(sent.body.dialogueInput.inputTime, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}[+-]\d{2}:\d{2}$/)
-  assert.equal(sent.headers["x-yun-api-version"], "v1")
-  assert.equal(sent.headers.authorization, TOKEN)
+  await runTurn({ authorization: TOKEN, userId: "u-42", messages: USER_MESSAGES, thinking: true, webSearch: true })
+  const sentRequest = fakeUpstream.chats().at(-1)
+  assert.equal(sentRequest.body.userId, "u-42")
+  assert.equal(sentRequest.body.applicationType, "chat")
+  assert.equal(sentRequest.body.dialogueInput.enableModelThinking, true)
+  assert.equal(sentRequest.body.dialogueInput.enableForceNetworkSearch, true)
+  assert.equal(sentRequest.body.dialogueInput.enableAllNetworkSearch, false)
+  assert.ok(sentRequest.body.dialogueInput.versionInfo.h5Version)
+  assert.match(sentRequest.body.dialogueInput.inputTime, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}[+-]\d{2}:\d{2}$/)
+  assert.equal(sentRequest.headers["x-yun-api-version"], "v1")
+  assert.equal(sentRequest.headers.authorization, TOKEN)
 })
 
 test("历史会压进 dialogue：用户/助手/工具结果都带标记", async () => {
-  sse((_b, _q, res) => {
-    res.write(frame("好", { finishReason: "stop" }))
+  sse((_requestBody, _requestObject, responseObject) => {
+    responseObject.write(frame("好", { finishReason: "stop" }))
   })
   await runTurn({
     authorization: TOKEN,
@@ -90,99 +93,146 @@ test("历史会压进 dialogue：用户/助手/工具结果都带标记", async 
       { role: "user", content: "那它写了什么" },
     ],
   })
-  const prompt = fake.chats().at(-1).body.dialogueInput.dialogue
-  assert.match(prompt, /读 a.txt/)
-  assert.match(prompt, /【工具调用 id=c1 name=read】/)
-  assert.match(prompt, /内容是 hello/)
-  assert.match(prompt, /那它写了什么$/)
+  const dialoguePrompt = fakeUpstream.chats().at(-1).body.dialogueInput.dialogue
+  assert.match(dialoguePrompt, /读 a.txt/)
+  assert.match(dialoguePrompt, /【工具调用 id=c1 name=read】/)
+  assert.match(dialoguePrompt, /内容是 hello/)
+  assert.match(dialoguePrompt, /那它写了什么$/)
 })
 
 test("超长：上游报 10030301 → 缩预算重试，客户端无感", async () => {
-  let attempt = 0
-  sse((_b, _q, res) => {
-    attempt++
-    if (attempt === 1) {
-      res.write(`data: ${JSON.stringify({ success: false, code: "10030301", message: "文本输入内容已超最大字符限制" })}\n\n`)
+  let attemptCount = 0
+  sse((_requestBody, _requestObject, responseObject) => {
+    attemptCount++
+    if (attemptCount === 1) {
+      responseObject.write(`data: ${JSON.stringify({ success: false, code: "10030301", message: "文本输入内容已超最大字符限制" })}\n\n`)
       return
     }
-    res.write(frame("这次可以了", { finishReason: "stop" }))
+    responseObject.write(frame("这次可以了", { finishReason: "stop" }))
   })
-  const deltas = []
-  const r = await runTurn({ authorization: TOKEN, userId: "u1", messages: USER, onDelta: (t) => deltas.push(t) })
-  assert.equal(attempt, 2, "应该重试一次")
-  assert.equal(r.error, "")
-  assert.equal(r.text, "这次可以了")
-  assert.ok(r.budget < 14000, "重试时预算要变小")
+  const deltaTexts = []
+  const turnResult = await runTurn({
+    authorization: TOKEN,
+    userId: "u1",
+    messages: USER_MESSAGES,
+    onDelta: (deltaText) => deltaTexts.push(deltaText),
+  })
+  assert.equal(attemptCount, 2, "应该重试一次")
+  assert.equal(turnResult.error, "")
+  assert.equal(turnResult.text, "这次可以了")
+  assert.ok(turnResult.budget < 14000, "重试时预算要变小")
 })
 
 test("超长：重试两次还不行就把错误交给上层翻译", async () => {
-  sse((_b, _q, res) => {
-    res.write(`data: ${JSON.stringify({ success: false, code: "10030301", message: "文本输入内容已超最大字符限制" })}\n\n`)
+  sse((_requestBody, _requestObject, responseObject) => {
+    responseObject.write(`data: ${JSON.stringify({ success: false, code: "10030301", message: "文本输入内容已超最大字符限制" })}\n\n`)
   })
-  const r = await runTurn({ authorization: TOKEN, userId: "u1", messages: USER })
-  assert.equal(r.code, "10030301")
-  assert.match(r.error, /超/)
+  const turnResult = await runTurn({ authorization: TOKEN, userId: "u1", messages: USER_MESSAGES })
+  assert.equal(turnResult.code, "10030301")
+  assert.match(turnResult.error, /超/)
 })
 
 test("非 SSE 响应（JSON 错误体）抛 UpstreamError，带 status 与 code", async () => {
-  fake.setChatHandler((_b, _q, res) => {
-    res.writeHead(406, { "content-type": "application/json" })
-    res.end(JSON.stringify({ success: false, code: "01000002", message: "鉴权失败" }))
+  fakeUpstream.setChatHandler((_requestBody, _requestObject, responseObject) => {
+    responseObject.writeHead(406, { "content-type": "application/json" })
+    responseObject.end(JSON.stringify({ success: false, code: "01000002", message: "鉴权失败" }))
   })
   await assert.rejects(
-    () => runTurn({ authorization: TOKEN, userId: "u1", messages: USER }),
-    (e) => e instanceof UpstreamError && e.status === 406 && e.code === "01000002",
+    () => runTurn({ authorization: TOKEN, userId: "u1", messages: USER_MESSAGES }),
+    (caughtError) => caughtError instanceof UpstreamError && caughtError.status === 406 && caughtError.code === "01000002",
   )
 })
 
-test("工具往返：第一轮吐调用，第二轮拿结果给答案", async () => {
-  const TOOLS = [
+test("工具轮：模型先给出不可解析的输出 → 追一次并成功", async () => {
+  const toolDeclarations = [
     {
       type: "function",
-      function: { name: "read", description: "读文件", parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] } },
+      function: {
+        name: "read",
+        description: "读文件",
+        parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+      },
     },
   ]
-  sse((_b, _q, res) => {
-    res.write(frame('<tool_call>{"name":"read","arguments":{"path":"a.txt"}}</tool_call>'))
-    res.write(stopFrame())
+  let attemptCount = 0
+  sse((_requestBody, _requestObject, responseObject) => {
+    attemptCount++
+    if (attemptCount === 1) {
+      responseObject.write(frame("</arg_value>"))
+      responseObject.write(stopFrame())
+      return
+    }
+    responseObject.write(frame('<tool_call>{"name":"read","arguments":{"path":"a.txt"}}</tool_call>'))
+    responseObject.write(stopFrame())
   })
-  const r1 = await runTurn({ authorization: TOKEN, userId: "u1", messages: USER, tools: TOOLS })
-  assert.equal(r1.toolCalls.length, 1)
-  assert.equal(r1.toolCalls[0].name, "read")
-  assert.equal(r1.text, "", "工具轮不该有正文")
-
-  // 提示词里确实给了工具清单
-  const sent1 = fake.chats().at(-1).body.dialogueInput
-  assert.match(sent1.prompt, /- read：读文件/)
-  assert.match(sent1.prompt, /<tool_call>/)
-
-  sse((_b, _q, res) => {
-    res.write(frame("a.txt 里是 hello", { finishReason: "stop" }))
-  })
-  const r2 = await runTurn({
+  const turnResult = await runTurn({
     authorization: TOKEN,
     userId: "u1",
-    tools: TOOLS,
+    messages: USER_MESSAGES,
+    tools: toolDeclarations,
+  })
+  assert.equal(attemptCount, 2, "第一次没有可用调用时，要追一次")
+  assert.equal(turnResult.toolCalls.length, 1)
+  assert.equal(turnResult.toolCalls[0].name, "read")
+  const sentPrompts = fakeUpstream.chats().slice(-2).map((requestRecord) => requestRecord.body.dialogueInput.prompt)
+  assert.match(sentPrompts[1], /不要使用 DSML|只输出/, "追的那次要带明确提醒")
+})
+
+test("工具往返：第一轮吐调用，第二轮拿结果给答案", async () => {
+  const toolDeclarations = [
+    {
+      type: "function",
+      function: {
+        name: "read",
+        description: "读文件",
+        parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+      },
+    },
+  ]
+  sse((_requestBody, _requestObject, responseObject) => {
+    responseObject.write(frame('<tool_call>{"name":"read","arguments":{"path":"a.txt"}}</tool_call>'))
+    responseObject.write(stopFrame())
+  })
+  const firstTurnResult = await runTurn({ authorization: TOKEN, userId: "u1", messages: USER_MESSAGES, tools: toolDeclarations })
+  assert.equal(firstTurnResult.toolCalls.length, 1)
+  assert.equal(firstTurnResult.toolCalls[0].name, "read")
+  assert.equal(firstTurnResult.text, "", "工具轮不该有正文")
+
+  const firstSentDialogueInput = fakeUpstream.chats().at(-1).body.dialogueInput
+  assert.match(firstSentDialogueInput.prompt, /- read：读文件/)
+  assert.match(firstSentDialogueInput.prompt, /<tool_call>/)
+
+  sse((_requestBody, _requestObject, responseObject) => {
+    responseObject.write(frame("a.txt 里是 hello", { finishReason: "stop" }))
+  })
+  const secondTurnResult = await runTurn({
+    authorization: TOKEN,
+    userId: "u1",
+    tools: toolDeclarations,
     messages: [
-      ...USER,
-      { role: "assistant", content: null, tool_calls: [{ id: r1.toolCalls[0].id, function: { name: "read", arguments: '{"path":"a.txt"}' } }] },
-      { role: "tool", tool_call_id: r1.toolCalls[0].id, content: "hello" },
+      ...USER_MESSAGES,
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [{ id: firstTurnResult.toolCalls[0].id, function: { name: "read", arguments: '{"path":"a.txt"}' } }],
+      },
+      { role: "tool", tool_call_id: firstTurnResult.toolCalls[0].id, content: "hello" },
     ],
   })
-  assert.equal(r2.text, "a.txt 里是 hello")
-  assert.match(fake.chats().at(-1).body.dialogueInput.dialogue, /hello/)
+  assert.equal(secondTurnResult.text, "a.txt 里是 hello")
+  assert.match(fakeUpstream.chats().at(-1).body.dialogueInput.dialogue, /hello/)
 })
 
 test("取消：AbortSignal 一 abort，请求就断", async () => {
-  fake.setChatHandler(async (_b, _q, res) => {
-    res.writeHead(200, { "content-type": "text/event-stream" })
-    res.write(frame("慢"))
-    await new Promise((r) => setTimeout(r, 200))
-    res.write(frame("慢一点", { finishReason: "stop" }))
-    res.end()
+  fakeUpstream.setChatHandler(async (_requestBody, _requestObject, responseObject) => {
+    responseObject.writeHead(200, { "content-type": "text/event-stream" })
+    responseObject.write(frame("慢"))
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    responseObject.write(frame("慢一点", { finishReason: "stop" }))
+    responseObject.end()
   })
-  const ac = new AbortController()
-  const p = runTurn({ authorization: TOKEN, userId: "u1", messages: USER, signal: ac.signal })
-  setTimeout(() => ac.abort(), 30)
-  await assert.rejects(p)
+  const abortController = new AbortController()
+  const turnPromise = runTurn({ authorization: TOKEN, userId: "u1", messages: USER_MESSAGES, signal: abortController.signal })
+  setTimeout(() => abortController.abort(), 30)
+  await assert.rejects(turnPromise)
 })

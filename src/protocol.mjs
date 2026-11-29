@@ -1,65 +1,44 @@
-// src/protocol.mjs —— 上游的线格式：SSE 帧怎么读、一帧说了什么
-//
-// 证据来源：云盘 13.4.1 内嵌的 AI 前端（`ai-helper/assets/index0adf787a.js`）+ 真实报文形状。
-// 一帧 `data:` 长这样（成功）：
-//
-//   { success:true, data:{
-//       flowResult:{ outContent, reasoningContent, finishReason, modelType, modelName, errorMessage },
-//       leadCopy:{ promptCopy, titleCopy, linkName… },
-//       outputCommand:{ command },
-//       sessionId, dialogueId, isTypeWriteEnd } }
-//
-// 两个必须记住的事实（真令牌实测，2026-11-29）：
-//   ① `outContent` / `reasoningContent` 都是**增量**（每帧只带这一小段），要按顺序拼起来。
-//      —— 别被「听起来像累计」骗了：真机上一句话被切成 18 个帧，拼接后是完整句子，
-//      取最长帧只有半句。
-//   ② 失败也可能是 HTTP 200：`{ success:false, code, message }`（超长就是 10030301）。
-
-/** 上游把「输入超长」放在这个码上，且 HTTP 仍是 200 */
 export const OVER_LIMIT_CODE = "10030301"
-/** 鉴权失败：带 x-yun-api-version 时上游回 HTTP 406（不是 401） */
 export const AUTH_CODE = "01000002"
-/** 模型不在白名单 */
 export const MODEL_UNAVAILABLE_CODE = "01000001"
 
-/**
- * 解析一帧负载。
- * @param {string} payload 已去掉 `data:` 前缀的字符串
- */
 export function parseFrame(payload) {
-  const p = String(payload ?? "").trim()
-  if (!p) return { skip: true }
-  if (p === "[DONE]") return { done: true }
-  // 上游偶尔直接吐纯文本（不是 JSON）
-  if (!p.startsWith("{")) return { text: p }
+  const framePayload = String(payload ?? "").trim()
+  if (!framePayload) return { skip: true }
+  if (framePayload === "[DONE]") return { done: true }
+  if (!framePayload.startsWith("{")) return { text: framePayload }
 
-  let o
+  let frameObject
   try {
-    o = JSON.parse(p)
+    frameObject = JSON.parse(framePayload)
   } catch {
     return { skip: true }
   }
-  if (o && o.success === false) {
-    return { error: String(o.message || o.msg || o.code || "上游返回失败"), code: String(o.code || "") }
+  if (frameObject && frameObject.success === false) {
+    return {
+      error: String(frameObject.message || frameObject.msg || frameObject.code || "上游返回失败"),
+      code: String(frameObject.code || ""),
+    }
   }
 
-  const d = o?.data
-  if (!d) return { skip: true }
-  const fr = d.flowResult || {}
+  const frameData = frameObject?.data
+  if (!frameData) return { skip: true }
+  const flowResult = frameData.flowResult || {}
 
-  const reasoning = typeof fr.reasoningContent === "string" ? fr.reasoningContent : ""
-  let text = typeof fr.outContent === "string" ? fr.outContent : ""
-  if (!text && typeof d.content === "string") text = d.content
-  if (!text && typeof d.text === "string") text = d.text
+  const reasoning = typeof flowResult.reasoningContent === "string" ? flowResult.reasoningContent : ""
+  let text = typeof flowResult.outContent === "string" ? flowResult.outContent : ""
+  if (!text && typeof frameData.content === "string") text = frameData.content
+  if (!text && typeof frameData.text === "string") text = frameData.text
 
-  const copy = leadCopyText(d.leadCopy)
-  const finished = fr.finishReason === "stop" || d.finishReason === "stop" || !!d.isTypeWriteEnd
+  const copy = leadCopyText(frameData.leadCopy)
+  const finished =
+    flowResult.finishReason === "stop" || frameData.finishReason === "stop" || !!frameData.isTypeWriteEnd
 
-  // 上游对「该有卡片在旁边」的问题会回一张功能推荐卡：正文与思考都空，只有 leadCopy
   const card =
     !String(text).trim() &&
     !String(reasoning).trim() &&
-    (/^(036|021)$/.test(String(d.outputCommand?.command ?? "")) || /推荐以下功能|为您推荐|为你推荐|功能推荐/.test(copy))
+    (/^(036|021)$/.test(String(frameData.outputCommand?.command ?? "")) ||
+      /推荐以下功能|为您推荐|为你推荐|功能推荐/.test(copy))
 
   return {
     text,
@@ -67,65 +46,57 @@ export function parseFrame(payload) {
     done: finished,
     card,
     copy,
-    model: typeof fr.modelType === "string" ? fr.modelType : "",
-    error: realError(fr.errorMessage),
-    sessionId: d.sessionId,
-    dialogueId: d.dialogueId,
+    model: typeof flowResult.modelType === "string" ? flowResult.modelType : "",
+    error: meaningfulErrorMessage(flowResult.errorMessage),
+    sessionId: frameData.sessionId,
+    dialogueId: frameData.dialogueId,
   }
 }
 
-/** `leadCopy` 可能是对象也可能是字符串，里面真正能当正文的是这几个字段 */
-export function leadCopyText(lc) {
-  if (!lc) return ""
-  if (typeof lc === "string") return lc
-  if (typeof lc !== "object") return ""
-  const t = lc.promptCopy || lc.titleCopy || lc.content || ""
-  return typeof t === "string" ? t.trim() : ""
+export function leadCopyText(leadCopyValue) {
+  if (!leadCopyValue) return ""
+  if (typeof leadCopyValue === "string") return leadCopyValue
+  if (typeof leadCopyValue !== "object") return ""
+  const copyText = leadCopyValue.promptCopy || leadCopyValue.titleCopy || leadCopyValue.content || ""
+  return typeof copyText === "string" ? copyText.trim() : ""
 }
 
-/**
- * `flowResult.errorMessage` 在**正常响应里也可能是状态描述**（"请求成功"），
- * 所以只有当它明显是失败时才当错误。
- */
-function realError(raw) {
-  const s = typeof raw === "string" ? raw.trim() : ""
-  if (!s) return ""
-  return /失败|错误|异常|超时|拒绝|无效|error|fail|timeout|denied|invalid/i.test(s) ? s : ""
+function meaningfulErrorMessage(errorText) {
+  const trimmedText = typeof errorText === "string" ? errorText.trim() : ""
+  if (!trimmedText) return ""
+  return /失败|错误|异常|超时|拒绝|无效|error|fail|timeout|denied|invalid/i.test(trimmedText) ? trimmedText : ""
 }
 
-/**
- * 上游给的是**增量**：拼起来才是完整内容。
- * （保留成函数而不是到处写 `+=`，是为了让「增量语义」只有一个出口，将来若哪种模型改成
- * 累计，只在这里改一处。）
- */
-export function appendDelta(prev, chunk) {
-  const s = typeof chunk === "string" ? chunk : ""
-  if (!s) return prev
-  return `${prev || ""}${s}`
+export function appendDelta(previousText, deltaChunk) {
+  const deltaText = typeof deltaChunk === "string" ? deltaChunk : ""
+  if (!deltaText) return previousText
+  return `${previousText || ""}${deltaText}`
 }
 
-/**
- * 逐行读 SSE，把每帧负载交给回调。
- * @param {ReadableStream<Uint8Array>} body
- * @param {(payload:string)=>void} onPayload
- */
 export async function readSse(body, onPayload) {
   if (!body) return
   const reader = body.getReader()
-  const dec = new TextDecoder()
-  let buf = ""
-  const eat = (line) => {
-    const t = line.trim()
-    if (!t || t.startsWith(":") || t.startsWith("event:") || t.startsWith("id:") || t.startsWith("retry:")) return
-    onPayload(t.startsWith("data:") ? t.slice(5).trim() : t)
+  const textDecoder = new TextDecoder()
+  let lineBuffer = ""
+  const handleLine = (line) => {
+    const trimmedLine = line.trim()
+    if (
+      !trimmedLine ||
+      trimmedLine.startsWith(":") ||
+      trimmedLine.startsWith("event:") ||
+      trimmedLine.startsWith("id:") ||
+      trimmedLine.startsWith("retry:")
+    )
+      return
+    onPayload(trimmedLine.startsWith("data:") ? trimmedLine.slice(5).trim() : trimmedLine)
   }
   for (;;) {
     const { done, value } = await reader.read()
     if (done) break
-    buf += dec.decode(value, { stream: true })
-    const lines = buf.split(/\r?\n/)
-    buf = lines.pop() ?? ""
-    for (const line of lines) eat(line)
+    lineBuffer += textDecoder.decode(value, { stream: true })
+    const lines = lineBuffer.split(/\r?\n/)
+    lineBuffer = lines.pop() ?? ""
+    for (const line of lines) handleLine(line)
   }
-  if (buf.trim()) eat(buf)
+  if (lineBuffer.trim()) handleLine(lineBuffer)
 }
