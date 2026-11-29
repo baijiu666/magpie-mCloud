@@ -80,6 +80,8 @@ export async function startFakeUpstream(opts = {}) {
   let chatHandler = opts.chat || null
   /** 让 config/get 挂掉，用来验证「退回 /v1/models」那条路 */
   let modelsDown = false
+  /** 上传走「秒传」还是「预签名 PUT」 */
+  let uploadRapid = false
   const server = http.createServer(async (req, res) => {
     if (req.method === "OPTIONS") {
       res.writeHead(204, { "access-control-allow-origin": "*" })
@@ -98,6 +100,23 @@ export async function startFakeUpstream(opts = {}) {
     if (path === "/api/outer/assistant/chat/v2/add") {
       if (chatHandler) return chatHandler(json, req, res)
       return sendSse([frame("你"), frame("你好"), frame("你好！"), stopFrame()])
+    }
+    // ── 个人云盘上传三步 ──
+    if (path === "/hcy/file/create") {
+      const host = req.headers.host
+      const data = uploadRapid
+        ? { fileId: "f-test-1", rapidUpload: true }
+        : { fileId: "f-test-1", uploadId: "up-1", partInfos: [{ partNumber: 1, uploadUrl: `http://${host}/put/f-test-1` }] }
+      res.writeHead(200, { "content-type": "application/json" })
+      return res.end(JSON.stringify({ success: true, data }))
+    }
+    if (path === "/hcy/file/complete") {
+      res.writeHead(200, { "content-type": "application/json" })
+      return res.end(JSON.stringify({ success: true, data: { fileId: "f-test-1" } }))
+    }
+    if (req.method === "PUT" && path.startsWith("/put/")) {
+      res.writeHead(200, { "content-type": "text/plain" })
+      return res.end("ok")
     }
     // ── 权益平台（额度）：真机上是另一台 host，测试里共用同一个假上游 ──
     if (path === "/isbo2/openApi/queryAvailableBenefitV2") {
@@ -164,6 +183,10 @@ export async function startFakeUpstream(opts = {}) {
     setModelsDown: (v) => {
       modelsDown = !!v
     },
+    setUploadRapid: (v) => {
+      uploadRapid = !!v
+    },
+    uploads: () => requests.filter((r) => r.path.startsWith("/hcy/file/") || (r.method === "PUT" && r.path.startsWith("/put/"))),
     close: () => new Promise((resolve) => server.close(resolve)),
   }
 }

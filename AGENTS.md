@@ -35,7 +35,7 @@
 ## 常用命令
 
 ```bash
-node --test                 # 全部离线测试（假上游）
+node --test                 # 71 项离线测试（假上游）
 node tools/check.mjs        # 交付自检
 node tools/gen-package.mjs  # 改了 src/icon.mjs 后重新生成 package.json 里的图标
 ```
@@ -48,3 +48,4 @@ node tools/gen-package.mjs  # 改了 src/icon.mjs 后重新生成 package.json �
   → `hcy/file/complete`），然后 `dialogueInput.attachment = {attachmentTypeList:[3|5], fileList:[…]}`。
 - **MClaw 不做**：订阅制 + WebSocket 智能体协议 + 工具全在服务端，接进来既不合规也没意义。
 - 流式请求一旦以 200 开头，失败只能用 SSE 错误帧（带 `code` + `status`）表达，HTTP 状态码改不了。
+

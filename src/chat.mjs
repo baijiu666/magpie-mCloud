@@ -56,6 +56,7 @@ export async function runTurn(opts) {
     thinking = false,
     webSearch = false,
     sessionId = "",
+    attachment,
     signal,
     fetchImpl = fetch,
     onDelta = () => {},
@@ -76,6 +77,7 @@ export async function runTurn(opts) {
       thinking,
       webSearch,
       sessionId,
+      attachment,
       signal,
       fetchImpl,
     })

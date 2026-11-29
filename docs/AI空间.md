@@ -131,7 +131,41 @@ blockType:"tool" → toolCode / subToolCode → toolCallId → title / content /
   `…/queryMonthlyTokenConsumption` → `totalTokens`。
 - MClaw 另烧一份 token（余额字段 `RHR135` 同一套），与灵犀对话共用。
 
-## 八、能力边界
+## 八、附件（图片 / 文档）
+
+上游的 `dialogueInput.attachment.fileList[]` 只认**个人云盘里的 fileId**，base64 或外链一律无效。
+所以要先把文件传进用户自己的云盘（目录 `AI空间/AI助手/对话文件`，与 App 一致），再引用：
+
+```
+① POST https://personal-kd-njs.yun.139.com/hcy/file/create
+   { fileRenameMode:"auto_rename", contentType, type:"file", name, size,
+     contentHashAlgorithm:"sha256", contentHash, parallelUpload:false,
+     partInfos:[{ parallelHashCtx:{partOffset:0}, partNumber:1, partSize:size }],
+     parentPath:"/AI空间/AI助手/对话文件" }
+   → data.fileId / data.uploadId / data.partInfos[].uploadUrl / rapidUpload
+② PUT  <uploadUrl>                       （秒传时跳过）
+③ POST …/hcy/file/complete {fileId, uploadId, contentHash, contentHashAlgorithm:"sha256", size}
+```
+
+引用方式：
+
+```jsonc
+"dialogueInput": { "attachment": {
+  "attachmentTypeList": [3],                       // 3=图片，5=文档
+  "fileList": [{ "fileId": "…", "name": "…" }]     // 可与 [3,5] 混用
+} }
+```
+
+三个注意点：
+
+1. **文件名必须带内容哈希**：上游按名字去重，不同内容同名会被「秒传」成同一份（本插件用
+   `ai_<sha256前12><ext>`）；
+2. **只挂本轮的附件**：历史图片每轮重传既慢又会在云盘里堆同名文件，正文里用 `[图片]` 占位即可；
+3. 带附件的那一轮，上游会交给识图/文档模型处理，思考开关可能不生效（App 侧固定这样）。
+
+实现见 `src/upload.mjs`，测试见 `tests/upload.test.mjs`（三步、秒传、同内容去重、历史不重传）。
+
+## 九、能力边界
 
 | 能力 | 状态 |
 |---|---|
@@ -139,11 +173,11 @@ blockType:"tool" → toolCode / subToolCode → toolCallId → title / content /
 | 工具调用（模拟后转标准 tool_calls） | ✅ 本插件实现并有测试 |
 | 模型清单（账号白名单 + 能力位） | ✅ |
 | 额度卡片 | ✅（读不到就只报令牌有效期） |
-| 图片 / 文档附件 | ❌ 暂不支持（要先把文件传进个人云盘换 fileId，三步：`hcy/file/create` → `PUT uploadUrl` → `hcy/file/complete`；未实现） |
+| 图片 / 文档附件 | ✅ 已实现（三步上传 → `attachment`），假上游全覆盖；真机未实测 |
 | MClaw 智能体 | ❌ 不做（订阅制 + WebSocket 智能体协议 + 工具全在服务端） |
 | 网页版里用 | ❌ 网页版没有 AI 入口（53 个 JS 全扫 0 命中） |
 
-## 九、源码里的兼容口子
+## 十、源码里的兼容口子
 
 | 环境变量 | 默认 | 说明 |
 |---|---|---|
@@ -152,3 +186,4 @@ blockType:"tool" → toolCode / subToolCode → toolCallId → title / content /
 | `MCLOUD_BENEFIT_BASE` | `https://ypqy.mcloud.139.com` | 权益/额度 |
 | `MCLOUD_SOURCE_CHANNEL` | `101` | 渠道号（App 13.4.1 在云盘里上报 `10104`） |
 | `MCLOUD_H5_VERSION` | `2.4.2` | `versionInfo.h5Version`（App 13.4.1 内嵌 `3.5.0`） |
+| `MCLOUD_PERSONAL_BASE` | `https://personal-kd-njs.yun.139.com` | 个人云盘（附件上传） |

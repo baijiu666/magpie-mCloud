@@ -24,8 +24,61 @@ import { CODES, errorResponse, jsonError, notImplemented, signInRequired } from 
 import { ICON } from "./src/icon.mjs"
 import { AI_BASE, PROVIDER, PROVIDER_NAME, fallbackModels, fromAccountConfig } from "./src/models.mjs"
 import { formatTokens, readTokenBenefit } from "./src/usage.mjs"
+import { ATTACH, dataUrlToBuffer, imageUrlOf, uploadName, uploadToCloud } from "./src/upload.mjs"
 
 const SDK = "@ai-sdk/openai-compatible"
+
+/** 单轮附件上限（图片与文档共用；多传也只会拖慢这一轮） */
+const MAX_ATTACHMENTS = 8
+
+/**
+ * 把「这一轮用户消息里的图片/文件」传进用户自己的云盘，换成上游认的 fileId。
+ *
+ * 只取**最后一条用户消息**里的附件：历史里的图片每轮重传既慢，又会在云盘里堆一堆同名文件
+ * （上游按文件名去重，很容易把旧图当成这一轮的图）。历史里的图片在正文里留 `[图片]` 占位。
+ */
+async function collectAttachment({ authorization, messages, signal }) {
+  const lastUser = [...(messages || [])].reverse().find((m) => m?.role === "user")
+  if (!lastUser || !Array.isArray(lastUser.content)) return null
+
+  const fileList = []
+  const types = new Set()
+
+  const push = (fileId, name) => {
+    if (fileList.length >= MAX_ATTACHMENTS) return
+    if (fileList.some((f) => f.fileId === fileId)) return
+    fileList.push({ fileId, name })
+  }
+
+  for (const part of lastUser.content) {
+    if (fileList.length >= MAX_ATTACHMENTS) break
+    if (part?.type === "image_url" || part?.type === "image") {
+      const file = dataUrlToBuffer(imageUrlOf(part))
+      if (!file) continue // 外链图片拿不到内容，上游又只认 fileId，只能放弃
+      const up = await uploadToCloud({ authorization, buffer: file.buffer, mime: file.mime, signal })
+      push(up.fileId, up.name)
+      types.add(ATTACH.image)
+      continue
+    }
+    if (part?.type === "file" || part?.type === "input_file") {
+      const name = part.filename || part.file?.filename || part.name || "file"
+      const file = dataUrlToBuffer(part.file?.file_data || part.file_data || part.data || part.file?.data)
+      if (!file) continue // 纯文本文件已经在提示词里内联，不需要附件
+      const up = await uploadToCloud({
+        authorization,
+        buffer: file.buffer,
+        name: uploadName(file.buffer, name),
+        mime: file.mime,
+        signal,
+      })
+      push(up.fileId, up.name)
+      types.add(ATTACH.document)
+    }
+  }
+
+  if (!fileList.length) return null
+  return { attachmentTypeList: [...types], fileList }
+}
 
 /** 取 magpie 账号里的那条凭据（api 类型是 key；oauth 类型留作以后） */
 function rawOf(auth) {
@@ -207,12 +260,20 @@ export const LingxiPlugin = async (input = {}) => {
               return errorResponse(e)
             }
 
+            // ── 这一轮的附件（图片/文档先传进用户云盘换 fileId） ──
+            const attachment = await collectAttachment({
+              authorization: credential.authorization,
+              messages: parsed.messages || [],
+              signal: ac.signal,
+            }).catch(() => null)
+
             const run = (hooks) =>
               runTurn({
                 authorization: credential.authorization,
                 userId,
                 messages: parsed.messages || [],
                 tools,
+                attachment,
                 system: (parsed.messages || [])
                   .filter((m) => m?.role === "system")
                   .map((m) => String(m.content ?? ""))

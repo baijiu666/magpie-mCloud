@@ -62,14 +62,15 @@ export function modelEntry({ id, name, apiId, supportsThinking = true }) {
     variants: supportsThinking ? THINK_VARIANTS : NO_VARIANTS,
     cost: { input: 0, output: 0, cache: { read: 0, write: 0 } },
     limit: { context: 0, output: 0 },
-    modalities: { input: ["text"], output: ["text"] },
+    modalities: { input: ["text", "image"], output: ["text"] },
     capabilities: {
       temperature: true,
       reasoning: supportsThinking,
       // 工具调用由本插件模拟（上游没有原生协议）：模型吐标记，我们转成标准 tool_calls
       toolcall: true,
-      attachment: false,
-      input: { text: true, image: false, audio: false, video: false, pdf: false },
+      // 图片/文档会先传进用户自己的云盘换 fileId，再作为附件交给上游
+      attachment: true,
+      input: { text: true, image: true, audio: false, video: false, pdf: true },
       output: { text: true },
     },
   }
