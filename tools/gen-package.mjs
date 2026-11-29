@@ -31,7 +31,7 @@ const packageManifest = {
   engines: { node: "^22.19.0 || >=24.0.0" },
   magpie: { name: "移动云盘灵犀", icon: iconDataUri, maxConcurrency: 2 },
   scripts: { test: "node --test", check: "node tools/check.mjs" },
-  repository: { type: "git", url: "git+https://github.com/lzp665/magpie-mCloud.git" },
+  repository: { type: "git", url: "git+https://github.com/baijiu666/magpie-mCloud.git" },
 }
 
 fileSystem.writeFileSync(path.join(REPOSITORY_ROOT, "package.json"), JSON.stringify(packageManifest, null, 2) + "\n", "utf8")

@@ -18,7 +18,7 @@
 magpie plugin add ./magpie-mCloud
 ```
 
-仓库推到 GitHub 后，也可以运行 `magpie plugin add github:lzp665/magpie-mCloud`。
+仓库推到 GitHub 后，也可以运行 `magpie plugin add github:baijiu666/magpie-mCloud`。
 
 ## 登录：用浏览器登录，不粘贴令牌
 
