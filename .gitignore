@@ -1,0 +1,6 @@
+node_modules/
+.agents/
+.icon.txt
+config.json
+*.log
+.DS_Store
