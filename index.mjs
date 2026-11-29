@@ -145,31 +145,15 @@ function successFrom(loginResult) {
   }
 }
 
-function decideThinking(body, optionOn) {
-  if (optionOn("think_off")) return false
-  const effort = String(body?.reasoning_effort ?? body?.reasoning?.effort ?? "").toLowerCase()
-  if (!effort) return false
-  return !["off", "none", "disable", "disabled"].includes(effort)
+async function modelSupportsThinking({ authorization, modelType, signal }) {
+  if (!modelType) return true
+  const catalog = await accountModels({ authorization, signal }).catch(() => [])
+  const matchingModel = catalog.find((modelEntry) => modelEntry.code === modelType)
+  return matchingModel ? matchingModel.thinking !== false : true
 }
 
 export const LingxiPlugin = async (input = {}) => {
-  const optionOn = (key) => input?.magpie?.option?.(PROVIDER, key) === true
-
-  const options = [
-    {
-      key: "web_search",
-      label: "联网搜索",
-      description:
-        "开着时每轮都要求上游联网搜索；关着跟随你在云盘 App 里设的账号开关（推荐关：更省额度，也不容易被路由成功能卡片）",
-      default: false,
-    },
-    {
-      key: "think_off",
-      label: "关闭深度思考",
-      description: "开着时每轮都要求上游不思考，回答更快；关着按模型是否支持、以及客户端给的档位决定",
-      default: false,
-    },
-  ]
+  const options = []
 
   return {
     config(providerConfig) {
@@ -343,8 +327,12 @@ export const LingxiPlugin = async (input = {}) => {
                   .filter((messageEntry) => messageEntry?.role === "system")
                   .map((messageEntry) => String(messageEntry.content ?? ""))
                   .join("\n\n"),
-                thinking: decideThinking(parsedBody, optionOn),
-                webSearch: optionOn("web_search"),
+                thinking: await modelSupportsThinking({
+                  authorization: credential.authorization,
+                  modelType: resolvedModelType,
+                  signal: abortController.signal,
+                }),
+                webSearch: true,
                 signal: abortController.signal,
                 ...hooks,
               })
@@ -574,4 +562,4 @@ export const LingxiPlugin = async (input = {}) => {
   }
 }
 
-export const internalHelpers = { decideThinking, rawOf: readRawCredential, credentialOf }
+export const internalHelpers = { rawOf: readRawCredential, credentialOf }
