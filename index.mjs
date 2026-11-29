@@ -13,17 +13,19 @@ const PROVIDER_SDK = "@ai-sdk/openai-compatible"
 
 const BROWSER_MISSING_TEXT = "本机没有可用的 Chrome 或 Edge，登录窗口开不了。请先安装 Chrome 或 Edge，再重试。"
 
-function browserWindowUnavailable() {
+function browserWindowUnavailable(instructionsText = BROWSER_MISSING_TEXT) {
   return {
     url: "",
     opened: true,
     method: "auto",
-    instructions: BROWSER_MISSING_TEXT,
+    instructions: instructionsText,
     async callback() {
-      return { type: "failed", error: BROWSER_MISSING_TEXT }
+      return { type: "failed", error: instructionsText }
     },
   }
 }
+
+const BROWSER_DISABLED_TEXT = "浏览器登录被环境变量 MCLOUD_DISABLE_CDP 关掉了。删掉这个环境变量再试。"
 
 const MAX_ATTACHMENTS = 8
 
@@ -173,9 +175,8 @@ export const LingxiPlugin = async (input = {}) => {
           type: "oauth",
           label: "浏览器登录",
           async authorize() {
-            if (process.env.MCLOUD_DISABLE_CDP === "1" || !findBrowser(process.env)) {
-              return browserWindowUnavailable()
-            }
+            if (process.env.MCLOUD_DISABLE_CDP === "1") return browserWindowUnavailable(BROWSER_DISABLED_TEXT)
+            if (!findBrowser(process.env)) return browserWindowUnavailable()
             let loginSession
             try {
               loginSession = await startLoginWindow()

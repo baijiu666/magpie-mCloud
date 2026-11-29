@@ -63,17 +63,17 @@ test("auth：只有浏览器登录、图标、并发、两个开关", () => {
   }
 })
 
-test("浏览器登录：本机没有可用浏览器 → 说明原因", async () => {
+test("浏览器登录：被 MCLOUD_DISABLE_CDP 关掉 → 说明是开关问题，不是没浏览器", async () => {
   const savedDisableCdp = process.env.MCLOUD_DISABLE_CDP
   process.env.MCLOUD_DISABLE_CDP = "1"
   try {
     const oauthMethod = hooks.auth.methods.find((methodEntry) => methodEntry.type === "oauth")
     const authorizationStart = await oauthMethod.authorize()
     assert.equal(authorizationStart.opened, true, "没有窗口可开，直接说明情况")
-    assert.match(authorizationStart.instructions, /Chrome 或 Edge/)
+    assert.match(authorizationStart.instructions, /MCLOUD_DISABLE_CDP/)
     const callbackResult = await authorizationStart.callback()
     assert.equal(callbackResult.type, "failed")
-    assert.match(callbackResult.error, /Chrome 或 Edge/)
+    assert.match(callbackResult.error, /MCLOUD_DISABLE_CDP/)
   } finally {
     if (savedDisableCdp === undefined) delete process.env.MCLOUD_DISABLE_CDP
     else process.env.MCLOUD_DISABLE_CDP = savedDisableCdp
