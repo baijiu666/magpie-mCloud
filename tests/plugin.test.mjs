@@ -93,26 +93,30 @@ test("浏览器登录：本机已有登录态 → 连页面都不开，callback 
   }
 })
 
-test("浏览器登录：读不到 → authorize 给登录页，callback 失败并指向「粘贴令牌」", async () => {
+test("浏览器登录：读不到 + 没有受控浏览器 → 退回「打开登录页」并提示粘贴", async () => {
   const dir = makeEmptyState(path.join(TMP, "bl-empty"))
-  const savedDirs = process.env.MCLOUD_PROFILE_DIRS
-  const savedRetry = process.env.MCLOUD_LOGIN_RETRIES
+  const saved = { dirs: process.env.MCLOUD_PROFILE_DIRS, retry: process.env.MCLOUD_LOGIN_RETRIES, cdp: process.env.MCLOUD_DISABLE_CDP }
   process.env.MCLOUD_PROFILE_DIRS = dir
   process.env.MCLOUD_LOGIN_RETRIES = "1"
+  process.env.MCLOUD_DISABLE_CDP = "1" // 测试里不许真去拉起浏览器
   try {
     const oauth = hooks.auth.methods.find((m) => m.type === "oauth")
     const a = await oauth.authorize()
     assert.equal(a.opened, false, "要让 magpie 去开页面")
     assert.match(a.url, /^https:\/\/yun\.139\.com/)
-    assert.match(a.instructions, /登录成功后回到这里点「继续」/)
+    assert.match(a.instructions, /登录成功后/)
     const got = await a.callback()
     assert.equal(got.type, "failed")
     assert.match(got.error, /粘贴令牌/)
   } finally {
-    if (savedDirs === undefined) delete process.env.MCLOUD_PROFILE_DIRS
-    else process.env.MCLOUD_PROFILE_DIRS = savedDirs
-    if (savedRetry === undefined) delete process.env.MCLOUD_LOGIN_RETRIES
-    else process.env.MCLOUD_LOGIN_RETRIES = savedRetry
+    for (const [k, v] of Object.entries({
+      MCLOUD_PROFILE_DIRS: saved.dirs,
+      MCLOUD_LOGIN_RETRIES: saved.retry,
+      MCLOUD_DISABLE_CDP: saved.cdp,
+    })) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
   }
 })
 

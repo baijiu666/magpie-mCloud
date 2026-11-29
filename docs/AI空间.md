@@ -165,7 +165,20 @@ blockType:"tool" → toolCode / subToolCode → toolCallId → title / content /
 
 实现见 `src/upload.mjs`，测试见 `tests/upload.test.mjs`（三步、秒传、同内容去重、历史不重传）。
 
-## 九、能力边界
+## 九、登录态存在哪（决定了「浏览器登录」怎么做）
+
+- 云盘**网页版**（`yun.139.com/w/`，Vue2 打包成 `static/js/app.*.js`）把登录态放在
+  `window.MCloudVM.$store.state.auth`（`{token, authToken, accountPhone, …}`），
+  落盘方式是 **cookie**：`setToken → document.cookie`，cookie 名是 `token` / `auth_token` /
+  `skey` / `a_k`（实测这些 cookie 是非 HttpOnly，`document.cookie` 能读到）。
+- **App 内嵌的 AI 前端**（`ai-helper`）用的是 localStorage 的 `login_tokenInfo`
+  （`token` / `userDomainId` / `account` / `routerMap`）—— 两套不一致，所以插件两条都要试。
+- **不能直接读 Chrome 的 cookie 库**：运行期间文件被独占（复制都失败），值还用系统密钥加密
+  （DPAPI / App-Bound），插件解不开。所以浏览器登录走的是「开一个受控窗口 + CDP 问页面」：
+  临时 profile 里登录一次，用 `Runtime.evaluate` 读 Vuex、用 `Storage.getCookies` 兜底，
+  拿到令牌即关窗口删 profile。
+
+## 十、能力边界
 
 | 能力 | 状态 |
 |---|---|
@@ -177,7 +190,7 @@ blockType:"tool" → toolCode / subToolCode → toolCallId → title / content /
 | MClaw 智能体 | ❌ 不做（订阅制 + WebSocket 智能体协议 + 工具全在服务端） |
 | 网页版里用 | ❌ 网页版没有 AI 入口（53 个 JS 全扫 0 命中） |
 
-## 十、源码里的兼容口子
+## 十一、源码里的兼容口子
 
 | 环境变量 | 默认 | 说明 |
 |---|---|---|
@@ -187,3 +200,4 @@ blockType:"tool" → toolCode / subToolCode → toolCallId → title / content /
 | `MCLOUD_SOURCE_CHANNEL` | `101` | 渠道号（App 13.4.1 在云盘里上报 `10104`） |
 | `MCLOUD_H5_VERSION` | `2.4.2` | `versionInfo.h5Version`（App 13.4.1 内嵌 `3.5.0`） |
 | `MCLOUD_PERSONAL_BASE` | `https://personal-kd-njs.yun.139.com` | 个人云盘（附件上传） |
+
