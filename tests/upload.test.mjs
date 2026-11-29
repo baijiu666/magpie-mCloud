@@ -189,7 +189,7 @@ test("模型能力：声明了附件能力", async () => {
   const hooks = await LingxiPlugin({})
   const cfg = {}
   hooks.config(cfg)
-  const m = cfg.provider.yun139.models["deepseek-v4.1-flash"]
+  const m = cfg.provider.yun139.models["huoshan_deepseek_v4_1_flash"]
   assert.equal(m.capabilities.attachment, true)
   assert.deepEqual(m.modalities.input, ["text", "image"])
 })

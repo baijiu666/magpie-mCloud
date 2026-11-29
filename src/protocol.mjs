@@ -9,8 +9,10 @@
 //       outputCommand:{ command },
 //       sessionId, dialogueId, isTypeWriteEnd } }
 //
-// 两个必须记住的坑（踩过才知道）：
-//   ① `outContent` / `reasoningContent` 是**累计全文**，不是这一帧的增量 → 必须自己切；
+// 两个必须记住的事实（真令牌实测，2026-11-29）：
+//   ① `outContent` / `reasoningContent` 都是**增量**（每帧只带这一小段），要按顺序拼起来。
+//      —— 别被「听起来像累计」骗了：真机上一句话被切成 18 个帧，拼接后是完整句子，
+//      取最长帧只有半句。
 //   ② 失败也可能是 HTTP 200：`{ success:false, code, message }`（超长就是 10030301）。
 
 /** 上游把「输入超长」放在这个码上，且 HTTP 仍是 200 */
@@ -92,15 +94,14 @@ function realError(raw) {
 }
 
 /**
- * 累计全文 → 增量。上游给的是「到目前为止的全文」。
- * @returns {{delta:string, prev:string}}
+ * 上游给的是**增量**：拼起来才是完整内容。
+ * （保留成函数而不是到处写 `+=`，是为了让「增量语义」只有一个出口，将来若哪种模型改成
+ * 累计，只在这里改一处。）
  */
-export function diffText(prev, next) {
-  const cur = String(next ?? "")
-  if (!cur || cur === prev) return { delta: "", prev }
-  if (cur.startsWith(prev)) return { delta: cur.slice(prev.length), prev: cur }
-  // 上游把前面的内容改了：整段当新内容（宁可重复，不可丢字）
-  return { delta: cur, prev: cur }
+export function appendDelta(prev, chunk) {
+  const s = typeof chunk === "string" ? chunk : ""
+  if (!s) return prev
+  return `${prev || ""}${s}`
 }
 
 /**

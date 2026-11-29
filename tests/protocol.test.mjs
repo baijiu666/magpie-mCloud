@@ -3,7 +3,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { diffText, parseFrame, readSse } from "../src/protocol.mjs"
+import { appendDelta, parseFrame, readSse } from "../src/protocol.mjs"
 
 const frame = (outContent, extra = {}) =>
   JSON.stringify({ success: true, data: { flowResult: { outContent, ...extra }, sessionId: "s", dialogueId: "d" } })
@@ -53,11 +53,12 @@ test("errorMessage 只在明显是失败时当错误（正常响应里也有状�
   assert.match(parseFrame(frame("x", { errorMessage: "模型调用失败" })).error, /失败/)
 })
 
-test("累计 → 增量", () => {
-  assert.deepEqual(diffText("", "你"), { delta: "你", prev: "你" })
-  assert.deepEqual(diffText("你", "你好"), { delta: "好", prev: "你好" })
-  assert.deepEqual(diffText("你好", "你好"), { delta: "", prev: "你好" })
-  assert.deepEqual(diffText("你好", "嗨"), { delta: "嗨", prev: "嗨" })
+test("增量拼接：上游每帧只带一小段，拼起来才是全文", () => {
+  let out = ""
+  for (const chunk of ["天空", "呈现", "蓝色"]) out = appendDelta(out, chunk)
+  assert.equal(out, "天空呈现蓝色")
+  assert.equal(appendDelta("已有", ""), "已有", "空帧不影响")
+  assert.equal(appendDelta("已有", null), "已有")
 })
 
 test("readSse 跨包切帧、丢心跳", async () => {

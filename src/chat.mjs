@@ -9,7 +9,7 @@
 
 import { UpstreamError, postChat } from "./api.mjs"
 import { DEFAULT_BUDGET, buildDialogue, buildSystemPrompt } from "./prompt.mjs"
-import { OVER_LIMIT_CODE, diffText, parseFrame, readSse } from "./protocol.mjs"
+import { OVER_LIMIT_CODE, appendDelta, parseFrame, readSse } from "./protocol.mjs"
 import { createMarkerSplitter, extractToolCalls } from "./tools.mjs"
 
 /** 字符 → token 的粗估（CJK 约 1 字 1 token，其它约 4 字符 1 token） */
@@ -91,8 +91,8 @@ export async function runTurn(opts) {
     }
 
     const splitter = createMarkerSplitter({ enabled: tools.length > 0 })
+    let raw = "" // 拼起来的正文（上游给的是增量）
     let reasoning = ""
-    let prevReason = ""
     let error = ""
     let code = ""
     let model = ""
@@ -108,16 +108,13 @@ export async function runTurn(opts) {
       }
       if (f.model) model = f.model
       if (f.card) card = true
-      if (f.reasoning) {
-        const d = diffText(prevReason, f.reasoning)
-        prevReason = d.prev
-        if (d.delta && !error) {
-          reasoning += d.delta
-          onReasoning(d.delta)
-        }
+      if (f.reasoning && !error) {
+        reasoning = appendDelta(reasoning, f.reasoning)
+        onReasoning(f.reasoning)
       }
       if (f.text) {
-        const delta = splitter.push(f.text)
+        raw = appendDelta(raw, f.text)
+        const delta = splitter.push(raw)
         if (delta) {
           emitted = true
           onDelta(delta)

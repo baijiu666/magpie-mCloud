@@ -29,8 +29,8 @@ function sse(handler) {
 test("流式：正文按增量回调，累计全文在 text 里", async () => {
   sse((_b, _q, res) => {
     res.write(frame("你"))
-    res.write(frame("你好"))
-    res.write(frame("你好！", { finishReason: "stop" }))
+    res.write(frame("好"))
+    res.write(frame("！", { finishReason: "stop" }))
   })
   const deltas = []
   const r = await runTurn({ authorization: TOKEN, userId: "u1", messages: USER, onDelta: (t) => deltas.push(t) })
@@ -42,7 +42,7 @@ test("流式：正文按增量回调，累计全文在 text 里", async () => {
 test("流式：思考内容走 onReasoning，不进正文", async () => {
   sse((_b, _q, res) => {
     res.write(frame("", { reasoningContent: "先想" }))
-    res.write(frame("", { reasoningContent: "先想一想" }))
+    res.write(frame("", { reasoningContent: "一想" }))
     res.write(frame("答案", { finishReason: "stop" }))
   })
   const think = []

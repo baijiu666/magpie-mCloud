@@ -24,24 +24,25 @@ export const NO_VARIANTS = Object.freeze({})
 /**
  * 未登录时的兜底清单。
  *
- * 这些是 App 模型弹层里出现过的名字（展示名照抄）。`apiId` 故意等于 `id`：
- * 没有账号就问不到内部 modelType，编一个只会让「切换模型」带着假码打上游。
- * 登录后 provider.models 会用 /chat/config/get 的真实清单覆盖它。
+ * 抄的是**真实账号的 config/get 白名单**（2026-11-29 真令牌实测，13 个，含型号名）。
+ * 注意 Kimi / MiniMax 只在「完整目录 28 个」里，不在任何可切换白名单里：
+ * 切过去上游回 `01000001 参数错误`，所以这里也不能列 —— 让用户选到一个必然失败的模型最糟。
+ * 登录后 provider.models 会用账号的真实清单覆盖这份。
  */
 const FALLBACK = [
-  { id: "qwen3.8-max", name: "Qwen3.8-Max" },
-  { id: "deepseek-v4.1-flash", name: "DeepSeek-V4.1-Flash" },
-  { id: "glm-5.3", name: "GLM-5.3" },
-  { id: "glm-5.2", name: "GLM-5.2" },
-  { id: "qwen3.8-flash", name: "Qwen3.8-Flash" },
-  { id: "qwen3.7-plus", name: "Qwen3.7-Plus" },
-  { id: "qwen3.6-plus", name: "Qwen3.6-Plus" },
-  { id: "qwen3.5-plus", name: "Qwen3.5-Plus" },
-  { id: "deepseek-v4-pro", name: "DeepSeek-V4-Pro" },
-  { id: "deepseek-v4-flash", name: "DeepSeek-V4-Flash" },
-  { id: "doubao-seed-2.0-lite", name: "豆包 Seed 2.0 Lite" },
-  { id: "kimi-k3", name: "Kimi K3" },
-  { id: "kimi-k3.1-pro", name: "Kimi K3.1 Pro" },
+  { id: "blian_qwen38_max", name: "Qwen3.8-Max" },
+  { id: "huoshan_deepseek_v4_1_flash", name: "DeepSeek-V4.1-Flash" },
+  { id: "huoshan_glm_5_3", name: "GLM-5.3" },
+  { id: "blian_qwen38_flash", name: "Qwen3.8-Flash" },
+  { id: "blian_deepseek_v4_pro", name: "DeepSeek-V4-Pro" },
+  { id: "blian_deepseek_v4_flash", name: "DeepSeek-V4-Flash" },
+  { id: "blian_qwen37_plus", name: "Qwen3.7-Plus" },
+  { id: "blian_qwen36_plus", name: "Qwen3.6-Plus" },
+  { id: "blian_qwen35_plus", name: "Qwen3.5-Plus" },
+  { id: "vlm_huoshan_2_0_lite_thinking_vision", name: "豆包-2.0-Lite" },
+  { id: "vlm_huoshan_2_0_mini_thinking_vision", name: "豆包-2.0-Mini" },
+  { id: "moma_glm_5_2", name: "GLM-5.2" },
+  { id: "jiutian", name: "九天大模型" },
 ]
 
 /**

@@ -532,14 +532,6 @@ export const LingxiPlugin = async (input = {}) => {
         const cred = ready.credential
         const expired = isExpired(cred)
         const until = cred.expiresAt || undefined
-        const left = until ? Math.round((Date.parse(until) - Date.now()) / 86_400_000) : null
-        const expiryDisplay = expired
-          ? "已过期"
-          : left == null
-            ? "到期时间未知（令牌里没有时间戳）"
-            : left <= 0
-              ? "今天到期"
-              : `剩余 ${left} 天`
 
         let tokenWindow = null
         try {
@@ -547,27 +539,27 @@ export const LingxiPlugin = async (input = {}) => {
           const b = await readTokenBenefit({ authorization: cred.authorization, userId })
           if (b.granted > 0) {
             tokenWindow = {
-              name: "本月 Token",
+              name: "Token",
               used: b.used,
               limit: b.granted,
-              display:
-                `剩余 ${formatTokens(b.balance)}` + (b.monthly != null ? `（本月已用 ${formatTokens(b.monthly)}）` : ""),
+              display: `剩余 ${formatTokens(b.balance)}`,
             }
           }
         } catch {
-          /* 权益接口不可用：只报有效期 */
+          /* 权益接口不可用：卡片上就只留有效期 */
         }
 
+        // 卡片只放两样：Token 额度（有就给）+ 有效期（顶上的 until 已经显示日期）。
+        // 刻意不再塞一条「令牌有效期」窗口：那会让同一件事出现三遍
+        //（剩余 30 天 / 30 天后重置 / 有效期至12月29日）。
         return {
           plan: PROVIDER_NAME,
           user: accountLabel(cred) || undefined,
           until,
+          // 令牌不可续期：到期只能重新登录（云盘重登会顶掉 App 侧的旧令牌）
           renew: "off",
           signIn: expired ? "expired" : "kept",
-          windows: [
-            ...(tokenWindow ? [tokenWindow] : []),
-            { name: "令牌有效期", used: 0, aside: true, display: expiryDisplay, ...(until ? { resetsAt: until } : {}) },
-          ],
+          windows: tokenWindow ? [tokenWindow] : [],
         }
       },
     },

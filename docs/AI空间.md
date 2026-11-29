@@ -74,9 +74,12 @@
     "sessionId": "…", "dialogueId": "…", "isTypeWriteEnd": true } }
 ```
 
-三个坑：
+三个坑（都是真令牌实测踩出来的）：
 
-1. `outContent` / `reasoningContent` 都是**累计全文**，不是增量 → 自己切（`src/protocol.mjs`）；
+1. **`outContent` / `reasoningContent` 是增量，不是累计全文** —— 一句话会被切成十几个帧，
+   拼起来才是完整回答；当成累计处理的话，每条回答只剩最后一小段，工具标记也会被切碎
+   （看起来像「模型不肯调用工具」，其实是自己把标记丢了）。实测：18 帧拼接后是完整句子，
+   取最长帧只有半句。
 2. 失败也可能是 **HTTP 200**：`{success:false, code, message}`（输入超长 = `10030301`）；
 3. `flowResult.errorMessage` 在正常响应里也可能是状态描述（"请求成功"），只在明显是失败时才算错误。
 
@@ -178,7 +181,24 @@ blockType:"tool" → toolCode / subToolCode → toolCallId → title / content /
   临时 profile 里登录一次，用 `Runtime.evaluate` 读 Vuex、用 `Storage.getCookies` 兜底，
   拿到令牌即关窗口删 profile。
 
-## 十、能力边界
+## 十、模型可用性（真令牌逐个实测）
+
+拿一个普通个人账号，把「完整目录 28 个」逐个切过去、再真发一句话看谁在回答（2026-11-29）：
+
+| 结果 | 数量 | 说明 |
+|---|---|---|
+| ✅ 可用 | **13** | 恰好等于 `chat/config/get` 的 `modelList` 白名单 |
+| ✗ `01000001 参数错误` | 15 | 只在完整目录里：Kimi-K3 / Kimi-K3.1-Pro / MiniMax-M3 / DeepSeek-R1 系列 / V3.2 / 私有化专属 … |
+
+- 可用清单：`blian_qwen38_max`、`huoshan_deepseek_v4_1_flash`、`huoshan_glm_5_3`、
+  `blian_qwen38_flash`、`blian_deepseek_v4_pro`、`blian_deepseek_v4_flash`、`blian_qwen37_plus`、
+  `blian_qwen36_plus`、`blian_qwen35_plus`、`vlm_huoshan_2_0_lite_thinking_vision`、
+  `vlm_huoshan_2_0_mini_thinking_vision`、`moma_glm_5_2`、`jiutian`
+- **新接口 `/api/adapter/assistant/agent/config/set` 会说 success，但不生效**：切完再发消息，
+  `flowResult.modelType` 仍然是原模型 —— 所以「开关说成功」不能当数，得看实际回答的是谁。
+- 白名单是**账号级**的：同一台手机 App 里能看到 Kimi，不等于这个号能切（App 展示的是目录）。
+
+## 十一、能力边界
 
 | 能力 | 状态 |
 |---|---|
@@ -190,7 +210,7 @@ blockType:"tool" → toolCode / subToolCode → toolCallId → title / content /
 | MClaw 智能体 | ❌ 不做（订阅制 + WebSocket 智能体协议 + 工具全在服务端） |
 | 网页版里用 | ❌ 网页版没有 AI 入口（53 个 JS 全扫 0 命中） |
 
-## 十一、源码里的兼容口子
+## 十二、源码里的兼容口子
 
 | 环境变量 | 默认 | 说明 |
 |---|---|---|
@@ -200,4 +220,5 @@ blockType:"tool" → toolCode / subToolCode → toolCallId → title / content /
 | `MCLOUD_SOURCE_CHANNEL` | `101` | 渠道号（App 13.4.1 在云盘里上报 `10104`） |
 | `MCLOUD_H5_VERSION` | `2.4.2` | `versionInfo.h5Version`（App 13.4.1 内嵌 `3.5.0`） |
 | `MCLOUD_PERSONAL_BASE` | `https://personal-kd-njs.yun.139.com` | 个人云盘（附件上传） |
+
 

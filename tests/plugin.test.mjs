@@ -41,8 +41,8 @@ test("config：provider 注册正确，未登录也有模型", () => {
   assert.equal(p.npm, "@ai-sdk/openai-compatible")
   const ids = Object.keys(p.models)
   assert.ok(ids.length >= 10)
-  assert.ok(ids.includes("deepseek-v4.1-flash"))
-  const entry = p.models["deepseek-v4.1-flash"]
+  assert.ok(ids.includes("huoshan_deepseek_v4_1_flash"))
+  const entry = p.models["huoshan_deepseek_v4_1_flash"]
   assert.equal(entry.capabilities.toolcall, true, "工具调用是本插件模拟的，但对外确实可用")
   assert.ok(entry.variants.high)
   assert.deepEqual(entry.limit, { context: 0, output: 0 }, "上游长度是动态额度，不填假数字")
@@ -134,31 +134,31 @@ test("models：没有令牌时退回兜底表（别显示 0 models）", async ()
   assert.ok(Object.keys(models).length >= 10)
 })
 
-test("usage：读真额度（60万授予 / 10万已用 → 剩余 50万）", async () => {
+test("usage：读真额度（60万授予 / 10万已用 → 剩余 50万），卡片只留 Token + 有效期", async () => {
   const card = await hooks.auth.usage(async () => ({ type: "api", key: TOKEN }))
   assert.equal(card.user, "138****8000")
   assert.equal(card.renew, "off")
-  const token = card.windows.find((w) => w.name === "本月 Token")
+  const token = card.windows.find((w) => w.name === "Token")
   assert.ok(token, "应该有额度窗口")
   assert.equal(token.used, 100000)
   assert.equal(token.limit, 600000)
-  assert.match(token.display, /剩余 50万/)
-  assert.match(token.display, /本月已用 12\.3万/)
-  assert.equal(card.windows.find((w) => w.name === "令牌有效期").aside, true)
+  assert.equal(token.display, "剩余 50万", "文案要短：不再拼「本月已用」")
+  assert.equal(card.windows.length, 1, "不要再塞一条「令牌有效期」窗口（同一件事说三遍）")
+  assert.equal(token.resetsAt, undefined, "限额不是「重置」，别让 magpie 渲染成 30 天后重置")
 })
 
 test("端到端：非流式请求 → OpenAI 形状的回答", async () => {
   fake.setChatHandler((_b, _q, res) => {
     res.writeHead(200, { "content-type": "text/event-stream" })
     res.write(frame("你好"))
-    res.write(frame("你好呀", { finishReason: "stop" }))
+    res.write(frame("呀", { finishReason: "stop" }))
     res.end()
   })
   const loader = await loaderFor()
   const res = await loader.fetch(`${loader.baseURL}/chat/completions`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ model: "deepseek-v4.1-flash", stream: false, messages: [{ role: "user", content: "你好" }] }),
+    body: JSON.stringify({ model: "huoshan_deepseek_v4_1_flash", stream: false, messages: [{ role: "user", content: "你好" }] }),
   })
   assert.equal(res.status, 200)
   const body = await res.json()
@@ -172,14 +172,14 @@ test("端到端：流式请求 → SSE 分片，最后 [DONE]", async () => {
   fake.setChatHandler((_b, _q, res) => {
     res.writeHead(200, { "content-type": "text/event-stream" })
     res.write(frame("一"))
-    res.write(frame("一句话", { finishReason: "stop" }))
+    res.write(frame("句话", { finishReason: "stop" }))
     res.end()
   })
   const loader = await loaderFor()
   const res = await loader.fetch(`${loader.baseURL}/chat/completions`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ model: "deepseek-v4.1-flash", stream: true, messages: [{ role: "user", content: "说一句" }] }),
+    body: JSON.stringify({ model: "huoshan_deepseek_v4_1_flash", stream: true, messages: [{ role: "user", content: "说一句" }] }),
   })
   assert.equal(res.status, 200)
   assert.match(res.headers.get("content-type"), /event-stream/)
@@ -207,7 +207,7 @@ test("端到端：工具轮 → 标准 tool_calls + finish_reason", async () => 
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      model: "deepseek-v4.1-flash",
+      model: "huoshan_deepseek_v4_1_flash",
       stream: true,
       messages: [{ role: "user", content: "读 a.txt" }],
       tools: [

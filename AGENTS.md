@@ -42,8 +42,10 @@ node tools/gen-package.mjs  # 改了 src/icon.mjs 后重新生成 package.json �
 
 ## 已知边界
 
-- **真令牌下的端到端未在本机实测**（手头没有灵犀令牌）。离线测试覆盖协议、工具往返、错误映射、
-  额度解析、并发隔离；真机第一次跑请重点看：模型切换、思考开关、工具轮是否稳定吐标记。
+- **真令牌已验证**（2026-11-29，普通个人账号）：浏览器登录、13 个模型切换、流式正文、思考内容、
+  工具两轮往返（吐调用 → 执行 → 回灌 → 作答）、额度卡片。**图片/文档附件尚未在真机跑过**。
+- **帧是增量**：`outContent`/`reasoningContent` 每帧只带一小段，按累计处理会丢字、还会把工具标记
+  切碎（表现为「模型不肯调用工具」）。这条是踩过的，别改回去。
 - **图片/文档附件未实现**：需要先把文件传进个人云盘换 `fileId`（`hcy/file/create` → `PUT uploadUrl`
   → `hcy/file/complete`），然后 `dialogueInput.attachment = {attachmentTypeList:[3|5], fileList:[…]}`。
 - **MClaw 不做**：订阅制 + WebSocket 智能体协议 + 工具全在服务端，接进来既不合规也没意义。
