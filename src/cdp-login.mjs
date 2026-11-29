@@ -12,10 +12,19 @@
 // 这是云盘网页自己维护的登录态，比扒 cookie 精确，也不需要解密任何东西。
 // 拿到 token + 手机号 → 拼 Basic → 问一次 getUser 校验 → 关窗口、删临时 profile。
 
-import { spawn } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
+
+// child_process 用**动态** import：宿主运行时万一不提供它，也不能让整个插件加载失败，
+// 只让「浏览器登录」这条降级（见 startLoginWindow 的抛错与 index.mjs 的兜底）。
+let spawnRef = null
+async function getSpawn() {
+  if (spawnRef) return spawnRef
+  const mod = await import("node:child_process")
+  spawnRef = mod.spawn
+  return spawnRef
+}
 
 export const LOGIN_PAGE = "https://yun.139.com/w/#/"
 
@@ -270,6 +279,12 @@ export async function startLoginWindow({ url = LOGIN_PAGE, env = process.env } =
 
   const port = 9200 + Math.floor(Math.random() * 600)
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "yun139-login-"))
+  let spawn
+  try {
+    spawn = await getSpawn()
+  } catch {
+    throw new Error("当前运行环境不提供子进程能力，无法启动登录窗口：请改用「粘贴令牌」")
+  }
   const child = spawn(exe, launchArgs({ port, profile, url }), { stdio: "ignore", windowsHide: false })
   let exited = false
   child.on("exit", () => {
