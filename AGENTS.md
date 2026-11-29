@@ -1,13 +1,13 @@
 # AGENTS.md — magpie-mCloud
 
-Provider plugin for the China Mobile Cloud Disk AI named Lingxi. Read [docs/AI空间.md](./docs/AI空间.md) before you change protocol code.
+Provider plugin for the China Mobile Cloud Disk AI named Lingxi. Read [docs/protocol.md](./docs/protocol.md) before you change protocol code.
 
 ## Hard rules
 
 1. Add no comments to code. Leave no block comment and no line comment in `index.mjs`, `src/`, `tests/`, or `tools/`.
 2. Give every variable, function, and module a name that shows its purpose. Do not use one-letter names.
 3. Write instructions and replies in ASD-STE100 style. Use short sentences. Use one instruction per sentence. Use the active voice. Use one term for one thing.
-4. Base every change on evidence. Find the item in `docs/AI空间.md` first. Mark unproven behaviour as unverified. Do not invent it.
+4. Base every change on evidence. Find the item in `docs/protocol.md` first. Mark unproven behaviour as unverified. Do not invent it.
 5. Do not copy code from other projects. Write every line here.
 6. Treat this directory as a live plugin directory. A file write starts a hot reload and stops running requests. Make a worktree first. Merge with `git merge --ff-only` after the tests pass.
 7. Keep request state in parameters. Modules hold caches only. A new cache must key on the token.

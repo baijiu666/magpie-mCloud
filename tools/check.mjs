@@ -62,7 +62,7 @@ const sourceModuleFiles = fileSystem
 }
 
 {
-  const scannedFilePaths = ["index.mjs", "README.md", "AGENTS.md", "docs/AI空间.md", ...sourceModuleFiles]
+  const scannedFilePaths = ["index.mjs", "README.md", "AGENTS.md", "docs/protocol.md", ...sourceModuleFiles]
   const credentialOffences = []
   for (const scannedFilePath of scannedFilePaths) {
     const scannedText = readRepositoryFile(scannedFilePath)
@@ -78,7 +78,7 @@ const sourceModuleFiles = fileSystem
 
 {
   const brokenLinks = []
-  for (const documentPath of ["README.md", "AGENTS.md", "docs/AI空间.md"]) {
+  for (const documentPath of ["README.md", "AGENTS.md", "docs/protocol.md"]) {
     for (const linkMatch of readRepositoryFile(documentPath).matchAll(/\]\(\.\/([^)#]+)\)/g)) {
       if (!repositoryPathExists(linkMatch[1])) brokenLinks.push(`${documentPath}: ./${linkMatch[1]} 不存在`)
     }
