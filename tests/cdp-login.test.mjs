@@ -1,17 +1,22 @@
 import assert from "node:assert/strict"
+import path from "node:path"
 import test from "node:test"
 
 import {
   credentialCandidatesFromPageProbe,
   credentialFromPageState,
+  environmentRecordFromBlock,
   findBrowser,
   launchArgs,
+  launchEnvironment,
+  pickDesktopSession,
   startLoginWindow,
 } from "../src/cdp-login.mjs"
 
 test("启动参数：独立 profile + 调试端口 + 登录页，且不影响用户日常浏览器", () => {
   const args = launchArgs({ port: 9222, profile: "C:\\tmp\\p", url: "https://yun.139.com/w/#/" })
   assert.ok(args.includes("--remote-debugging-port=9222"))
+  assert.ok(args.includes("--remote-allow-origins=*"))
   assert.ok(args.some((launchArgument) => launchArgument.startsWith("--user-data-dir=C:\\tmp\\p")), "必须用独立 profile")
   assert.ok(args.includes("--no-first-run"))
   assert.equal(args.at(-1), "https://yun.139.com/w/#/", "URL 放最后，Chrome 才当页面打开")
@@ -42,6 +47,45 @@ test("页面状态：没登录（空串 / 无 token / 手机号不合法）→ n
 
 test("找浏览器：MCLOUD_BROWSER_EXE 指向不存在的路径就当没有", () => {
   assert.equal(findBrowser({ MCLOUD_BROWSER_EXE: "C:\\没有\\这个.exe" }), "")
+})
+
+test("找浏览器：Linux 认已安装的 google-chrome，不看 Windows 路径", () => {
+  const foundBrowser = findBrowser(
+    {},
+    {
+      platform: "linux",
+      homeDirectory: "/home/user",
+      fileExists: (candidatePath) => candidatePath === "/usr/bin/google-chrome",
+    },
+  )
+  assert.equal(foundBrowser, "/usr/bin/google-chrome")
+})
+
+test("找浏览器：PATH 里的 google-chrome 也能用", () => {
+  const foundBrowser = findBrowser(
+    { PATH: "/opt/custom/bin" },
+    {
+      platform: "linux",
+      homeDirectory: "/home/user",
+      fileExists: (candidatePath) => candidatePath === path.join("/opt/custom/bin", "google-chrome"),
+    },
+  )
+  assert.equal(foundBrowser, path.join("/opt/custom/bin", "google-chrome"))
+})
+
+test("桌面环境：服务没有 DISPLAY 时借用桌面会话", () => {
+  const sessionRecord = environmentRecordFromBlock("PATH=/usr/bin\0DISPLAY=:1\0XAUTHORITY=/home/user/.Xauthority\0HOME=/home/user")
+  assert.equal(sessionRecord.DISPLAY, ":1")
+  assert.equal(sessionRecord.HOME, undefined, "只留下开窗口要用的变量")
+  const pickedSession = pickDesktopSession([
+    { DISPLAY: ":99" },
+    { DISPLAY: ":1", XAUTHORITY: "/home/user/.Xauthority", isDesktopSession: true },
+  ])
+  assert.equal(pickedSession.DISPLAY, ":1")
+  const launchRecord = launchEnvironment({ PATH: "/usr/bin" }, pickedSession)
+  assert.equal(launchRecord.DISPLAY, ":1")
+  assert.equal(launchRecord.XAUTHORITY, "/home/user/.Xauthority")
+  assert.equal(launchEnvironment({ DISPLAY: ":0", PATH: "/usr/bin" }, pickedSession).DISPLAY, ":0", "进程自己有显示器时不改")
 })
 
 test("页面探测：三路（Vuex / localStorage / cookie）都能出候选", () => {

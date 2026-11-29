@@ -33,23 +33,165 @@ const READ_PAGE_AUTH_SCRIPT = `(() => {
   return JSON.stringify(collectedState)
 })()`
 
-const CANDIDATE_BROWSER_PATHS = [
-  "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-  "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
-  path.join(operatingSystem.homedir(), "AppData", "Local", "Google", "Chrome", "Application", "chrome.exe"),
-  "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-  "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
+const DESKTOP_SESSION_NAMES = [
+  "xfce4-session",
+  "gnome-session",
+  "gnome-session-binary",
+  "plasmashell",
+  "mate-session",
+  "lxqt-session",
+  "cinnamon-session",
 ]
 
-export function findBrowser(env = process.env) {
+const GRAPHICAL_VARIABLE_NAMES = ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"]
+
+const LINUX_BROWSER_PATHS = [
+  "/usr/bin/google-chrome-stable",
+  "/usr/bin/google-chrome",
+  "/opt/google/chrome/chrome",
+  "/usr/bin/microsoft-edge-stable",
+  "/usr/bin/microsoft-edge",
+  "/usr/bin/chromium",
+  "/usr/bin/chromium-browser",
+  "/snap/bin/chromium",
+]
+
+const DARWIN_BROWSER_PATHS = [
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+]
+
+function windowsBrowserPaths(env, homeDirectory) {
+  const programFiles = env.ProgramFiles || "C:\\Program Files"
+  const programFilesX86 = env["ProgramFiles(x86)"] || "C:\\Program Files (x86)"
+  const localAppData = env.LOCALAPPDATA || path.join(homeDirectory, "AppData", "Local")
+  return [
+    path.join(programFiles, "Google", "Chrome", "Application", "chrome.exe"),
+    path.join(programFilesX86, "Google", "Chrome", "Application", "chrome.exe"),
+    path.join(localAppData, "Google", "Chrome", "Application", "chrome.exe"),
+    path.join(programFilesX86, "Microsoft", "Edge", "Application", "msedge.exe"),
+    path.join(programFiles, "Microsoft", "Edge", "Application", "msedge.exe"),
+    path.join(localAppData, "Microsoft", "Edge", "Application", "msedge.exe"),
+  ]
+}
+
+function pathBrowserNames(platformName) {
+  if (platformName === "win32") return ["chrome.exe", "msedge.exe"]
+  if (platformName === "darwin") return []
+  return ["google-chrome", "google-chrome-stable", "microsoft-edge", "microsoft-edge-stable", "chromium", "chromium-browser"]
+}
+
+export function browserCandidatePaths({ platformName, env, homeDirectory }) {
+  const listedPaths =
+    platformName === "win32"
+      ? windowsBrowserPaths(env, homeDirectory)
+      : platformName === "darwin"
+        ? [
+            ...DARWIN_BROWSER_PATHS,
+            path.join(homeDirectory, "Applications", "Google Chrome.app", "Contents", "MacOS", "Google Chrome"),
+            path.join(homeDirectory, "Applications", "Microsoft Edge.app", "Contents", "MacOS", "Microsoft Edge"),
+          ]
+        : LINUX_BROWSER_PATHS
+  const pathValue = platformName === "win32" ? env.Path || env.PATH || "" : env.PATH || ""
+  const pathSeparator = platformName === "win32" ? ";" : ":"
+  const pathNames = pathBrowserNames(platformName)
+  const pathHits = []
+  for (const pathDirectory of pathValue.split(pathSeparator)) {
+    if (!pathDirectory) continue
+    for (const browserName of pathNames) pathHits.push(path.join(pathDirectory, browserName))
+  }
+  return [...listedPaths, ...pathHits]
+}
+
+export function findBrowser(env = process.env, options = {}) {
+  const fileExists = options.fileExists || ((candidatePath) => fileSystem.existsSync(candidatePath))
+  const platformName = options.platform || process.platform
+  const homeDirectory = options.homeDirectory || operatingSystem.homedir()
   const configuredBrowserPath = env.MCLOUD_BROWSER_EXE
-  if (configuredBrowserPath) return fileSystem.existsSync(configuredBrowserPath) ? configuredBrowserPath : ""
-  return CANDIDATE_BROWSER_PATHS.find((browserPath) => fileSystem.existsSync(browserPath)) || ""
+  if (configuredBrowserPath) return fileExists(configuredBrowserPath) ? configuredBrowserPath : ""
+  return browserCandidatePaths({ platformName, env, homeDirectory }).find((candidatePath) => fileExists(candidatePath)) || ""
+}
+
+export function environmentRecordFromBlock(environmentBlock) {
+  const record = {}
+  const blockText = Buffer.isBuffer(environmentBlock) ? environmentBlock.toString("utf8") : String(environmentBlock || "")
+  for (const environmentLine of blockText.split("\0")) {
+    const separatorIndex = environmentLine.indexOf("=")
+    if (separatorIndex <= 0) continue
+    const variableName = environmentLine.slice(0, separatorIndex)
+    if (!GRAPHICAL_VARIABLE_NAMES.includes(variableName)) continue
+    record[variableName] = environmentLine.slice(separatorIndex + 1)
+  }
+  return record
+}
+
+export function pickDesktopSession(sessionRecords) {
+  const namedSession = sessionRecords.find(
+    (sessionRecord) => sessionRecord.isDesktopSession && (sessionRecord.DISPLAY || sessionRecord.WAYLAND_DISPLAY),
+  )
+  if (namedSession) return namedSession
+  return sessionRecords.find((sessionRecord) => sessionRecord.DISPLAY || sessionRecord.WAYLAND_DISPLAY) || null
+}
+
+export function launchEnvironment(baseEnvironment, sessionRecord) {
+  const nextEnvironment = { ...baseEnvironment }
+  if (nextEnvironment.DISPLAY || nextEnvironment.WAYLAND_DISPLAY || !sessionRecord) return nextEnvironment
+  for (const variableName of GRAPHICAL_VARIABLE_NAMES) {
+    if (sessionRecord[variableName]) nextEnvironment[variableName] = sessionRecord[variableName]
+  }
+  return nextEnvironment
+}
+
+function readDesktopSessionEnvironment() {
+  if (process.platform !== "linux" || typeof process.getuid !== "function") return null
+  const ownUserId = String(process.getuid())
+  let processEntries
+  try {
+    processEntries = fileSystem.readdirSync("/proc")
+  } catch {
+    return null
+  }
+  const sessionRecords = []
+  for (const processEntry of processEntries) {
+    if (!/^\d+$/.test(processEntry)) continue
+    const processDirectory = path.join("/proc", processEntry)
+    let statusText = ""
+    try {
+      statusText = fileSystem.readFileSync(path.join(processDirectory, "status"), "utf8")
+    } catch {
+      continue
+    }
+    const userIdLine = statusText.split("\n").find((statusLine) => statusLine.startsWith("Uid:"))
+    if (!userIdLine || userIdLine.trim().split(/\s+/)[1] !== ownUserId) continue
+    let commandText = ""
+    try {
+      commandText = fileSystem.readFileSync(path.join(processDirectory, "cmdline"), "utf8")
+    } catch {
+      commandText = ""
+    }
+    let environmentBlock
+    try {
+      environmentBlock = fileSystem.readFileSync(path.join(processDirectory, "environ"))
+    } catch {
+      continue
+    }
+    const sessionRecord = environmentRecordFromBlock(environmentBlock)
+    sessionRecord.isDesktopSession = DESKTOP_SESSION_NAMES.some((sessionName) => commandText.includes(sessionName))
+    if (sessionRecord.DISPLAY || sessionRecord.WAYLAND_DISPLAY) sessionRecords.push(sessionRecord)
+  }
+  const pickedSession = pickDesktopSession(sessionRecords)
+  if (!pickedSession) return null
+  if (!pickedSession.XAUTHORITY) {
+    const defaultAuthority = path.join(operatingSystem.homedir(), ".Xauthority")
+    if (fileSystem.existsSync(defaultAuthority)) pickedSession.XAUTHORITY = defaultAuthority
+  }
+  return pickedSession
 }
 
 export function launchArgs({ port, profile, url = LOGIN_PAGE }) {
   return [
     `--remote-debugging-port=${port}`,
+    "--remote-allow-origins=*",
     `--user-data-dir=${profile}`,
     "--no-first-run",
     "--no-default-browser-check",
@@ -257,6 +399,7 @@ export async function startLoginWindow({ url = LOGIN_PAGE, env = process.env } =
   const browserProcess = spawnFunction(browserExecutable, launchArgs({ port, profile, url }), {
     stdio: "ignore",
     windowsHide: false,
+    env: launchEnvironment(env, readDesktopSessionEnvironment()),
   })
   let browserExited = false
   browserProcess.on("exit", () => {
