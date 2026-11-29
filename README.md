@@ -21,7 +21,9 @@ magpie plugin add github:baijiu666/magpie-mCloud
 
 在 provider 列表里选择「移动云盘灵犀」，添加账号，用浏览器登录一次，然后直接对话。
 
-登录需要本机安装 Chrome 或 Edge。
+登录需要 magpie 所在的这台机器安装 Chrome 或 Edge。窗口开在这台机器上，不开在你看面板的那台电脑上。
+
+Linux 上插件查找 `google-chrome`、`microsoft-edge` 和 `chromium`。magpie 若以服务运行、自己没有 `DISPLAY`，插件借用当前用户桌面会话的 `DISPLAY` 再打开窗口。
 
 ## 自检
 

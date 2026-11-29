@@ -11,6 +11,20 @@ import { ATTACH, dataUrlToBuffer, imageUrlOf, uploadName, uploadToCloud } from "
 
 const PROVIDER_SDK = "@ai-sdk/openai-compatible"
 
+const BROWSER_MISSING_TEXT = "本机没有可用的 Chrome 或 Edge，登录窗口开不了。请先安装 Chrome 或 Edge，再重试。"
+
+function browserWindowUnavailable() {
+  return {
+    url: "",
+    opened: true,
+    method: "auto",
+    instructions: BROWSER_MISSING_TEXT,
+    async callback() {
+      return { type: "failed", error: BROWSER_MISSING_TEXT }
+    },
+  }
+}
+
 const MAX_ATTACHMENTS = 8
 
 async function collectAttachment({ authorization, messages, signal }) {
@@ -159,16 +173,21 @@ export const LingxiPlugin = async (input = {}) => {
           type: "oauth",
           label: "浏览器登录",
           async authorize() {
-            const canUseBrowserWindow = process.env.MCLOUD_DISABLE_CDP !== "1" && !!findBrowser(process.env)
-            const loginSession = canUseBrowserWindow ? await startLoginWindow().catch(() => null) : null
-            if (!loginSession) {
+            if (process.env.MCLOUD_DISABLE_CDP === "1" || !findBrowser(process.env)) {
+              return browserWindowUnavailable()
+            }
+            let loginSession
+            try {
+              loginSession = await startLoginWindow()
+            } catch (launchError) {
+              const launchMessage = String(launchError?.message || launchError)
               return {
                 url: "",
                 opened: true,
                 method: "auto",
-                instructions: "本机没有可用的 Chrome 或 Edge，登录窗口开不了。请先安装 Chrome 或 Edge，再重试。",
+                instructions: `登录窗口没打开。${launchMessage}`,
                 async callback() {
-                  return { type: "failed", error: "本机没有可用的 Chrome 或 Edge，登录窗口开不了。请先安装 Chrome 或 Edge，再重试。" }
+                  return { type: "failed", error: `登录窗口没打开。${launchMessage}` }
                 },
               }
             }
