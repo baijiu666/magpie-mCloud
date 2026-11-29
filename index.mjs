@@ -18,8 +18,10 @@
 //   usage.mjs     额度查询                          errors.mjs  status+code+message
 
 import { accountModels, ensureModel, ensureUserId, resolveModelType } from "./src/account.mjs"
+import { fetchUserId } from "./src/api.mjs"
+import { LOGIN_PAGE, captureFromBrowser, captureWithRetry } from "./src/browserlogin.mjs"
 import { estimateTokens, runTurn } from "./src/chat.mjs"
-import { accountLabel, isExpired, normalizeCredential } from "./src/credential.mjs"
+import { accountLabel, isExpired, maskPhone, normalizeCredential } from "./src/credential.mjs"
 import { CODES, errorResponse, jsonError, notImplemented, signInRequired } from "./src/errors.mjs"
 import { ICON } from "./src/icon.mjs"
 import { AI_BASE, PROVIDER, PROVIDER_NAME, fallbackModels, fromAccountConfig } from "./src/models.mjs"
@@ -115,6 +117,22 @@ function credentialOf(auth) {
   return { ok: true, credential: norm.credential }
 }
 
+/** 校验一条 Basic 是否可用（拿 userId 就算通） */
+async function verifyCredential(authorization) {
+  const userId = await fetchUserId({ authorization })
+  return { ok: true, userId }
+}
+
+/** 浏览器登录拿到的凭据 → magpie 的 success 形状（accountId 给人看，uid 给宿主认人） */
+function successFrom(c) {
+  return {
+    type: "success",
+    access: c.authorization,
+    accountId: maskPhone(c.account) || c.account || "云盘账号",
+    ...(c.userId ? { uid: c.userId } : {}),
+    ...(c.expiresAt ? { expires: c.expiresAt } : {}),
+  }
+}
 /** 从请求体里读「要不要思考」：显式开关优先，其次看客户端给的档位 */
 function decideThinking(body, optionOn) {
   if (optionOn("think_off")) return false
@@ -161,12 +179,51 @@ export const LingxiPlugin = async (input = {}) => {
       maxConcurrency: 2,
       options,
 
-      // 上游没有可用的 OAuth：令牌只在「登录响应的 JSON」里出现一次，页面登录走滑块/短信，
-      // 插件代跑只会把自己撞进风控。所以只有一种入口：粘贴用户自己拿到的那条 Basic。
+      // 云盘没有 OAuth：它的登录是「自己那套」（滑块/短信/扫码）。所以不做代跑，
+      // 而是把登录交给用户自己的浏览器，插件只负责在登完之后把登录态读走。
+      // 两种登录方式：
+      //   ① 浏览器登录（推荐）：magpie 打开云盘登录页，用户自己在里面登（滑块/短信/扫码都行），
+      //      callback 只读取浏览器已经写好的 localStorage —— 不碰密码，也不替用户点任何东西。
+      //   ② 粘贴令牌：浏览器读不到时（换了浏览器 / 用的是手机）的兜底。
       methods: [
         {
+          type: "oauth",
+          label: "浏览器登录（推荐）",
+          async authorize() {
+            // 本机浏览器里已经有登录态 → 直接用，连页面都不用开
+            const already = await captureFromBrowser({ verify: verifyCredential }).catch(() => ({ ok: false }))
+            if (already.ok) {
+              return {
+                url: "",
+                opened: true,
+                method: "auto",
+                instructions: `已从浏览器读到云盘登录态（${maskPhone(already.account) || "已登录"}），不需要再登录。`,
+                async callback() {
+                  return successFrom(already)
+                },
+              }
+            }
+            return {
+              url: LOGIN_PAGE,
+              opened: false,
+              method: "auto",
+              instructions:
+                "在弹出的页面里正常登录云盘（扫码 / 短信 / 滑块都可以，登录完不用管那个页面），" +
+                "登录成功后回到这里点「继续」，插件会自动把令牌读走。",
+              async callback() {
+                const got = await captureWithRetry({ verify: verifyCredential })
+                if (got.ok) return successFrom(got)
+                return {
+                  type: "failed",
+                  error: `${got.reason}。改用下面那条「粘贴令牌」也能登录。`,
+                }
+              },
+            }
+          },
+        },
+        {
           type: "api",
-          label: "粘贴云盘灵犀令牌（Basic …）",
+          label: "粘贴令牌（备用）",
           placeholder: "Basic bW9iaWxlOjEzODAwMDAwMDAwOjEyMzQ1Njc4OTA…",
         },
       ],

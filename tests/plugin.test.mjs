@@ -2,17 +2,24 @@
 
 import assert from "node:assert/strict"
 import fs from "node:fs"
+import os from "node:os"
 import path from "node:path"
 import test, { after } from "node:test"
 import { fileURLToPath } from "node:url"
 
+import { makeBrowserState, makeEmptyState } from "./helpers/fake-browser.mjs"
 import { basicToken, frame, startFakeUpstream, stopFrame } from "./helpers/fake-upstream.mjs"
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..")
 const TOKEN = basicToken({ phone: "13800138000", secret: "plugin0001" })
+/** 浏览器登录测试要造「浏览器存储」，用临时目录 */
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "yun139-plugin-"))
 
 const fake = await startFakeUpstream()
-after(() => fake.close())
+after(() => {
+  fake.close()
+  fs.rmSync(TMP, { recursive: true, force: true })
+})
 process.env.MCLOUD_AI_BASE = fake.url
 process.env.MCLOUD_USER_BASE = fake.url
 process.env.MCLOUD_BENEFIT_BASE = fake.url
@@ -41,12 +48,19 @@ test("config：provider 注册正确，未登录也有模型", () => {
   assert.deepEqual(entry.limit, { context: 0, output: 0 }, "上游长度是动态额度，不填假数字")
 })
 
-test("auth：一条 api 登录方式、图标、并发、两个开关", () => {
+test("auth：浏览器登录（推荐）+ 粘贴令牌（备用）、图标、并发、两个开关", () => {
   assert.equal(hooks.auth.provider, "yun139")
   assert.match(hooks.auth.icon, /^data:image\//)
   assert.equal(hooks.auth.maxConcurrency, 2)
-  assert.equal(hooks.auth.methods[0].type, "api")
   assert.equal(hooks.auth.refresh, undefined, "没有续期通路就不要给钩子")
+
+  const oauth = hooks.auth.methods.find((m) => m.type === "oauth")
+  const paste = hooks.auth.methods.find((m) => m.type === "api")
+  assert.ok(oauth, "必须有浏览器登录")
+  assert.ok(paste, "必须有粘贴令牌的兜底")
+  assert.equal(hooks.auth.methods[0].type, "oauth", "浏览器登录排第一")
+  assert.ok(typeof oauth.authorize === "function")
+  assert.match(paste.placeholder, /Basic/)
 
   const byKey = Object.fromEntries(hooks.auth.options.map((o) => [o.key, o]))
   assert.ok(byKey.web_search, "缺联网搜索开关")
@@ -55,6 +69,50 @@ test("auth：一条 api 登录方式、图标、并发、两个开关", () => {
     assert.match(o.key, /^[a-z0-9_-]{1,40}$/)
     assert.equal(o.default, false)
     assert.ok(o.label.length <= 60 && o.description.length <= 300)
+  }
+})
+
+test("浏览器登录：本机已有登录态 → 连页面都不开，callback 直接给凭据", async () => {
+  const dir = makeBrowserState(path.join(TMP, "bl-ok"))
+  const savedDirs = process.env.MCLOUD_PROFILE_DIRS
+  process.env.MCLOUD_PROFILE_DIRS = dir
+  try {
+    const oauth = hooks.auth.methods.find((m) => m.type === "oauth")
+    const a = await oauth.authorize()
+    assert.equal(a.opened, true, "已经读到登录态就不用开浏览器")
+    assert.equal(a.url, "")
+    assert.match(a.instructions, /已从浏览器读到/)
+    const got = await a.callback()
+    assert.equal(got.type, "success")
+    assert.match(got.access, /^Basic /)
+    assert.equal(got.accountId, "138****8000", "accountId 给人看，要打码")
+    assert.equal(got.uid, "u-test-1", "uid 用厂商 id（这里来自 getUser 校验）")
+  } finally {
+    if (savedDirs === undefined) delete process.env.MCLOUD_PROFILE_DIRS
+    else process.env.MCLOUD_PROFILE_DIRS = savedDirs
+  }
+})
+
+test("浏览器登录：读不到 → authorize 给登录页，callback 失败并指向「粘贴令牌」", async () => {
+  const dir = makeEmptyState(path.join(TMP, "bl-empty"))
+  const savedDirs = process.env.MCLOUD_PROFILE_DIRS
+  const savedRetry = process.env.MCLOUD_LOGIN_RETRIES
+  process.env.MCLOUD_PROFILE_DIRS = dir
+  process.env.MCLOUD_LOGIN_RETRIES = "1"
+  try {
+    const oauth = hooks.auth.methods.find((m) => m.type === "oauth")
+    const a = await oauth.authorize()
+    assert.equal(a.opened, false, "要让 magpie 去开页面")
+    assert.match(a.url, /^https:\/\/yun\.139\.com/)
+    assert.match(a.instructions, /登录成功后回到这里点「继续」/)
+    const got = await a.callback()
+    assert.equal(got.type, "failed")
+    assert.match(got.error, /粘贴令牌/)
+  } finally {
+    if (savedDirs === undefined) delete process.env.MCLOUD_PROFILE_DIRS
+    else process.env.MCLOUD_PROFILE_DIRS = savedDirs
+    if (savedRetry === undefined) delete process.env.MCLOUD_LOGIN_RETRIES
+    else process.env.MCLOUD_LOGIN_RETRIES = savedRetry
   }
 })
 
@@ -227,3 +285,5 @@ test("package.json：入口、清单、图标与代码里那份一致", () => {
   assert.equal(pkg.magpie.icon, hooks.auth.icon, "插件卡与 provider 卡图标必须一致")
   assert.equal(pkg.magpie.maxConcurrency, hooks.auth.maxConcurrency)
 })
+
+
