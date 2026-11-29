@@ -41,19 +41,17 @@ test("config：provider 注册正确，未登录也有模型", () => {
   assert.deepEqual(modelEntry.limit, { context: 0, output: 0 }, "上游长度是动态额度，不填假数字")
 })
 
-test("auth：浏览器登录（推荐）+ 粘贴令牌（备用）、图标、并发、两个开关", () => {
+test("auth：只有浏览器登录、图标、并发、两个开关", () => {
   assert.equal(hooks.auth.provider, "yun139")
   assert.match(hooks.auth.icon, /^data:image\//)
   assert.equal(hooks.auth.maxConcurrency, 2)
   assert.equal(hooks.auth.refresh, undefined, "没有续期通路就不要给钩子")
 
   const oauthMethod = hooks.auth.methods.find((methodEntry) => methodEntry.type === "oauth")
-  const pasteMethod = hooks.auth.methods.find((methodEntry) => methodEntry.type === "api")
   assert.ok(oauthMethod, "必须有浏览器登录")
-  assert.ok(pasteMethod, "必须有粘贴令牌的兜底")
-  assert.equal(hooks.auth.methods[0].type, "oauth", "浏览器登录排第一")
+  assert.equal(hooks.auth.methods.length, 1, "只留浏览器登录")
+  assert.equal(hooks.auth.methods[0].type, "oauth")
   assert.ok(typeof oauthMethod.authorize === "function")
-  assert.match(pasteMethod.placeholder, /Basic/)
 
   const optionsByKey = Object.fromEntries(hooks.auth.options.map((optionEntry) => [optionEntry.key, optionEntry]))
   assert.ok(optionsByKey.web_search, "缺联网搜索开关")
@@ -65,17 +63,17 @@ test("auth：浏览器登录（推荐）+ 粘贴令牌（备用）、图标、�
   }
 })
 
-test("浏览器登录：本机没有可用浏览器 → 说明原因并指向粘贴令牌", async () => {
+test("浏览器登录：本机没有可用浏览器 → 说明原因", async () => {
   const savedDisableCdp = process.env.MCLOUD_DISABLE_CDP
   process.env.MCLOUD_DISABLE_CDP = "1"
   try {
     const oauthMethod = hooks.auth.methods.find((methodEntry) => methodEntry.type === "oauth")
     const authorizationStart = await oauthMethod.authorize()
     assert.equal(authorizationStart.opened, true, "没有窗口可开，直接说明情况")
-    assert.match(authorizationStart.instructions, /粘贴令牌/)
+    assert.match(authorizationStart.instructions, /Chrome 或 Edge/)
     const callbackResult = await authorizationStart.callback()
     assert.equal(callbackResult.type, "failed")
-    assert.match(callbackResult.error, /粘贴令牌/)
+    assert.match(callbackResult.error, /Chrome 或 Edge/)
   } finally {
     if (savedDisableCdp === undefined) delete process.env.MCLOUD_DISABLE_CDP
     else process.env.MCLOUD_DISABLE_CDP = savedDisableCdp

@@ -76,7 +76,7 @@ function credentialOf(auth) {
     return {
       ok: false,
       response: signInRequired(
-        "还没有登录：给「移动云盘灵犀」添加账号，粘贴云盘登录响应里的 Basic 令牌（README 有取法）",
+        "还没有登录：给「移动云盘灵犀」添加账号，用浏览器登录一次",
       ),
     }
   }
@@ -157,7 +157,7 @@ export const LingxiPlugin = async (input = {}) => {
       methods: [
         {
           type: "oauth",
-          label: "浏览器登录（推荐）",
+          label: "浏览器登录",
           async authorize() {
             const canUseBrowserWindow = process.env.MCLOUD_DISABLE_CDP !== "1" && !!findBrowser(process.env)
             const loginSession = canUseBrowserWindow ? await startLoginWindow().catch(() => null) : null
@@ -166,9 +166,9 @@ export const LingxiPlugin = async (input = {}) => {
                 url: "",
                 opened: true,
                 method: "auto",
-                instructions: "本机没有可用的 Chrome 或 Edge。请点「取消」，改用「粘贴令牌（备用）」登录。",
+                instructions: "本机没有可用的 Chrome 或 Edge，登录窗口开不了。请先安装 Chrome 或 Edge，再重试。",
                 async callback() {
-                  return { type: "failed", error: "本机没有可用的 Chrome 或 Edge，无法读取登录态。请改用「粘贴令牌」登录。" }
+                  return { type: "failed", error: "本机没有可用的 Chrome 或 Edge，登录窗口开不了。请先安装 Chrome 或 Edge，再重试。" }
                 },
               }
             }
@@ -191,18 +191,13 @@ export const LingxiPlugin = async (input = {}) => {
                       expiresAt: normalizeCredential(captured.authorization).credential?.expiresAt || null,
                     })
                   }
-                  return { type: "failed", error: `${captured.reason}。改用「粘贴令牌」也能登录。` }
+                  return { type: "failed", error: `${captured.reason}。请重新点登录，在窗口里再扫码一次。` }
                 } finally {
                   loginSession.stop()
                 }
               },
             }
           },
-        },
-        {
-          type: "api",
-          label: "粘贴令牌（备用）",
-          placeholder: "Basic bW9iaWxlOjEzODAwMDAwMDAwOjEyMzQ1Njc4OTA…",
         },
       ],
 

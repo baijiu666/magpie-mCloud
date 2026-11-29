@@ -252,7 +252,7 @@ export async function startLoginWindow({ url = LOGIN_PAGE, env = process.env } =
   try {
     spawnFunction = await getSpawnFunction()
   } catch {
-    throw new Error("当前运行环境不提供子进程能力，无法启动登录窗口：请改用「粘贴令牌」")
+    throw new Error("当前运行环境不提供子进程能力，无法启动登录窗口。请检查系统设置后重试")
   }
   const browserProcess = spawnFunction(browserExecutable, launchArgs({ port, profile, url }), {
     stdio: "ignore",
