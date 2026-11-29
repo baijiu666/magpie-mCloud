@@ -46,7 +46,7 @@ node tools/gen-package.mjs
 ## Limits
 
 - A real token passed these tests on 2026-11-29: browser login, 13 model switches, stream text, reasoning text, a two-round tool loop, the usage card.
-- A real token passed one image turn on 2026-11-29: a 31 KB screenshot upload, then a correct description. Document attachments have no real-account test yet.
+- A real token passed these attachment turns on 2026-11-29: a 31 KB screenshot, a 667 byte PDF, and a 948 byte DOCX. Each turn returned the text that was inside the file.
 - Upstream frames carry text deltas, not full text. Join them. A full-text join loses characters and breaks tool markers.
 - Upstream answers 406 and code `01000002` when a token is invalid. Map that pair to 401. Keep that mapping.
 - Upstream rejects a model that is not in the account list with code `01000001`. The account list has 13 entries. The full catalogue has 28 entries.
