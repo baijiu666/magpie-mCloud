@@ -250,7 +250,7 @@ test("端到端：不支持的端点 → 501", async () => {
 
 test("package.json：入口、清单、图标与代码里那份一致", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"))
-  assert.equal(pkg.name, "magpie-yun139")
+  assert.equal(pkg.name, "magpie-mCloud")
   assert.equal(pkg.type, "module")
   assert.equal(pkg.main, "./index.mjs")
   assert.ok(pkg.files.includes("index.mjs"))

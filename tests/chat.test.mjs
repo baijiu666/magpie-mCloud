@@ -178,6 +178,18 @@ test("工具轮：模型先给出不可解析的输出 → 追一次并成功", 
   assert.match(sentPrompts[1], /不要使用 DSML|只输出/, "追的那次要带明确提醒")
 })
 
+test("空响应：上游给空正文时追一次，不让用户看到空白回答", async () => {
+  let attemptCount = 0
+  sse((_requestBody, _requestObject, responseObject) => {
+    attemptCount++
+    if (attemptCount === 1) return
+    responseObject.write(frame("第二次有内容"))
+  })
+  const turnResult = await runTurn({ authorization: TOKEN, userId: "u1", messages: USER_MESSAGES })
+  assert.equal(attemptCount, 2, "空正文要追一次")
+  assert.equal(turnResult.text, "第二次有内容")
+})
+
 test("工具往返：第一轮吐调用，第二轮拿结果给答案", async () => {
   const toolDeclarations = [
     {

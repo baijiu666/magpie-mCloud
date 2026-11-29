@@ -3,6 +3,12 @@ import { DEFAULT_BUDGET, buildDialogue, buildSystemPrompt } from "./prompt.mjs"
 import { OVER_LIMIT_CODE, appendDelta, parseFrame, readSse } from "./protocol.mjs"
 import { TOOL_CALL_REMINDER, createMarkerSplitter, extractToolCalls } from "./tools.mjs"
 
+const EMPTY_RETRY_DELAYS_MS = [600, 1500]
+
+function sleepBeforeEmptyRetry(retryIndex) {
+  return new Promise((resolve) => setTimeout(resolve, EMPTY_RETRY_DELAYS_MS[retryIndex - 1] || 1500))
+}
+
 const HELD_OUTPUT_LIMIT = 64
 const BROKEN_MARKUP_PATTERN = /<\/?(?:arg_value|DSML|invoke|parameter)\b/i
 
@@ -53,6 +59,7 @@ export async function runTurn(opts) {
 
   let budget = Number(opts.budget) || DEFAULT_BUDGET
   let reminderUsed = false
+  let emptyRetryCount = 0
   const maxRetry = 2
 
   for (let attempt = 0; ; attempt++) {
@@ -147,6 +154,12 @@ export async function runTurn(opts) {
 
     if (needsReminder) {
       reminderUsed = true
+      continue
+    }
+
+    if (!error && !emitted && !text.trim() && calls.length === 0 && emptyRetryCount < 2) {
+      emptyRetryCount++
+      await sleepBeforeEmptyRetry(emptyRetryCount)
       continue
     }
 

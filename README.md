@@ -1,4 +1,4 @@
-# magpie-yun139
+# magpie-mCloud
 
 本插件把中国移动云盘 App 的「灵犀」AI 接入 magpie。浏览器登录一次后，流式对话、深度思考开关、联网搜索开关、工具调用、图片和文档都可以使用。
 
@@ -15,10 +15,10 @@
 ## 安装
 
 ```bash
-magpie plugin add ./magpie-yun139
+magpie plugin add ./magpie-mCloud
 ```
 
-仓库推到 GitHub 后，也可以运行 `magpie plugin add github:lzp665/magpie-yun139`。
+仓库推到 GitHub 后，也可以运行 `magpie plugin add github:lzp665/magpie-mCloud`。
 
 ## 登录：用浏览器登录，不粘贴令牌
 

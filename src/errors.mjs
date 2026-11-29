@@ -24,6 +24,7 @@ export const UPSTREAM = Object.freeze({
 const AUTH_TEXT = /鉴权失败|认证失败|未授权|unauthor|token.{0,6}(无效|失效|过期)|令牌.{0,6}(无效|失效|过期)|重新登录/i
 const OVER_LIMIT_TEXT = /超.{0,4}最大字符限制|超过.{0,4}字符限制|文本输入内容已超|exceed.{0,24}(max|maximum).{0,24}(char|length|token)/i
 const MODEL_TEXT = /模型.{0,12}(不存在|不可用|未开通)|model.{0,12}(not found|unavailable)|白名单/i
+const IMAGE_TEXT = /图片格式不支持|图片.{0,6}(不支持|无法处理)|unsupported image/i
 const CARD_TEXT = /功能推荐卡片|推荐以下功能|为您推荐|为你推荐/
 
 function errorBody({ message, code, type, status }) {
@@ -75,6 +76,9 @@ export function errorResponse(err) {
   }
   if (CARD_TEXT.test(message)) {
     return jsonError(502, message, CODES.upstreamError)
+  }
+  if (IMAGE_TEXT.test(message)) {
+    return jsonError(400, message || "这张图片上游处理不了：换一张再试", CODES.invalidRequest)
   }
   if (httpStatus === 402) return jsonError(402, message, CODES.insufficientQuota, "insufficient_quota")
   if (httpStatus === 413) return jsonError(413, message || "请求体过大", CODES.invalidRequest)
