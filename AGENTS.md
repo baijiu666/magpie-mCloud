@@ -52,4 +52,6 @@ node tools/gen-package.mjs
 - Upstream rejects a model that is not in the account list with code `01000001`. The account list has 13 entries. The full catalogue has 28 entries.
 - A streamed reply starts with status 200. Report a later failure as an SSE error frame with a code and a status.
 - The upstream can send an empty stream with no error. Retry the turn two times, after 600 ms and 1500 ms.
+- Concurrency: 1, 2, 3, 4, 5 and 6 parallel turns all passed with a real token. The default cap is 4. Set `MCLOUD_MAX_CONCURRENCY` from 1 to 8 to change it.
+- The upstream model is account state. A turn that needs a model switch waits in a per-account queue. Same-model turns do not wait.
 - The upstream rejects a small or odd PNG with 当前图片格式不支持处理. Map that text to status 400 and code invalid_request.

@@ -1,4 +1,11 @@
-import { accountModels, ensureModel, ensureUserId, resolveModelType } from "./src/account.mjs"
+import {
+  accountModels,
+  ensureModel,
+  ensureUserId,
+  modelSwitchNeeded,
+  resolveModelType,
+  runAccountExclusive,
+} from "./src/account.mjs"
 import { fetchUserId } from "./src/api.mjs"
 import { findBrowser, startLoginWindow } from "./src/cdp-login.mjs"
 import { estimateTokens, runTurn } from "./src/chat.mjs"
@@ -28,6 +35,17 @@ function browserWindowUnavailable(instructionsText = BROWSER_MISSING_TEXT) {
 const BROWSER_DISABLED_TEXT = "浏览器登录被环境变量 MCLOUD_DISABLE_CDP 关掉了。删掉这个环境变量再试。"
 
 const MAX_ATTACHMENTS = 8
+
+const DEFAULT_MAX_CONCURRENCY = 4
+const HIGHEST_MAX_CONCURRENCY = 8
+
+function maximumConcurrency() {
+  const configuredValue = Number(process.env.MCLOUD_MAX_CONCURRENCY)
+  if (Number.isFinite(configuredValue) && configuredValue >= 1 && configuredValue <= HIGHEST_MAX_CONCURRENCY) {
+    return Math.floor(configuredValue)
+  }
+  return DEFAULT_MAX_CONCURRENCY
+}
 
 async function collectAttachment({ authorization, messages, signal }) {
   const lastUser = [...(messages || [])].reverse().find((messageEntry) => messageEntry?.role === "user")
@@ -167,7 +185,7 @@ export const LingxiPlugin = async (input = {}) => {
     auth: {
       provider: PROVIDER,
       icon: ICON,
-      maxConcurrency: 2,
+      maxConcurrency: maximumConcurrency(),
       options,
 
       methods: [
@@ -287,21 +305,15 @@ export const LingxiPlugin = async (input = {}) => {
             }
 
             let userId
+            let resolvedModelType = ""
             try {
               userId = await ensureUserId({ authorization: credential.authorization, signal: abortController.signal })
               if (modelId) {
-                const modelType = await resolveModelType({
+                resolvedModelType = await resolveModelType({
                   authorization: credential.authorization,
                   modelId,
                   signal: abortController.signal,
                 }).catch(() => "")
-                if (modelType) {
-                  await ensureModel({
-                    authorization: credential.authorization,
-                    modelType,
-                    signal: abortController.signal,
-                  })
-                }
               }
             } catch (errorObject) {
               return errorResponse(errorObject)
@@ -313,8 +325,15 @@ export const LingxiPlugin = async (input = {}) => {
               signal: abortController.signal,
             }).catch(() => null)
 
-            const executeTurn = (hooks) =>
-              runTurn({
+            const executeTurn = async (hooks) => {
+              if (resolvedModelType) {
+                await ensureModel({
+                  authorization: credential.authorization,
+                  modelType: resolvedModelType,
+                  signal: abortController.signal,
+                })
+              }
+              return runTurn({
                 authorization: credential.authorization,
                 userId,
                 messages: parsedBody.messages || [],
@@ -329,10 +348,16 @@ export const LingxiPlugin = async (input = {}) => {
                 signal: abortController.signal,
                 ...hooks,
               })
+            }
+
+            const callTurn = (hooks) =>
+              modelSwitchNeeded({ authorization: credential.authorization, modelType: resolvedModelType })
+                ? runAccountExclusive(credential.authorization, () => executeTurn(hooks))
+                : executeTurn(hooks)
 
             if (!wantsStream) {
               try {
-                const turnResult = await executeTurn({})
+                const turnResult = await callTurn({})
                 if (turnResult.error) {
                   return errorResponse({
                     message: turnResult.error,
@@ -413,7 +438,7 @@ export const LingxiPlugin = async (input = {}) => {
 
                 try {
                   chunk({ role: "assistant", content: "" })
-                  const turnResult = await executeTurn({
+                  const turnResult = await callTurn({
                     onDelta: (textDelta) => chunk({ content: textDelta }),
                     onReasoning: (reasoningDelta) => chunk({ reasoning_content: reasoningDelta }),
                   })

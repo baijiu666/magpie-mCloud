@@ -71,3 +71,24 @@ export function resetAccountCaches() {
   configCache.clear()
   lastModelType.clear()
 }
+
+const accountQueues = new Map()
+
+export function modelSwitchNeeded({ authorization, modelType }) {
+  if (!modelType) return false
+  return lastModelType.get(cacheKeyOf(authorization)) !== modelType
+}
+
+export function runAccountExclusive(authorization, task) {
+  const queueKey = cacheKeyOf(authorization)
+  const previousTask = accountQueues.get(queueKey) || Promise.resolve()
+  const nextTask = previousTask.then(task, task)
+  accountQueues.set(
+    queueKey,
+    nextTask.then(
+      () => {},
+      () => {},
+    ),
+  )
+  return nextTask
+}

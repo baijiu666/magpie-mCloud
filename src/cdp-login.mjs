@@ -77,8 +77,18 @@ function windowsBrowserPaths(env, homeDirectory) {
 
 function pathBrowserNames(platformName) {
   if (platformName === "win32") return ["chrome.exe", "msedge.exe"]
-  if (platformName === "darwin") return []
+  if (platformName === "darwin") return ["chromium"]
   return ["google-chrome", "google-chrome-stable", "microsoft-edge", "microsoft-edge-stable", "chromium", "chromium-browser"]
+}
+
+export function isUsableBrowserPath(candidatePath) {
+  try {
+    if (!fileSystem.statSync(candidatePath).isFile()) return false
+    fileSystem.accessSync(candidatePath, fileSystem.constants.X_OK)
+    return true
+  } catch {
+    return false
+  }
 }
 
 export function browserCandidatePaths({ platformName, env, homeDirectory }) {
@@ -104,7 +114,7 @@ export function browserCandidatePaths({ platformName, env, homeDirectory }) {
 }
 
 export function findBrowser(env = process.env, options = {}) {
-  const fileExists = options.fileExists || ((candidatePath) => fileSystem.existsSync(candidatePath))
+  const fileExists = options.fileExists || isUsableBrowserPath
   const platformName = options.platform || process.platform
   const homeDirectory = options.homeDirectory || operatingSystem.homedir()
   const configuredBrowserPath = env.MCLOUD_BROWSER_EXE

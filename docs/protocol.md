@@ -170,7 +170,7 @@ App 内嵌的 AI 前端 `ai-helper` 用 localStorage 的 `login_tokenInfo`。该
 
 插件不能直接读 Chrome 的 cookie 库。Chrome 运行期间该文件被独占，复制都失败。文件里的值还用系统密钥加密，算法是 DPAPI 或 App-Bound。插件解不开。因此浏览器登录用受控窗口，并用 CDP 问页面。在临时 profile 里登录一次。插件用 `Runtime.evaluate` 读 Vuex。读不到时用 `Storage.getCookies` 兜底。插件拿到令牌后关闭窗口，并删除 profile。
 
-登录窗口开在 magpie 进程所在的机器上。Windows 按安装目录和 `PATH` 找 `chrome.exe` 与 `msedge.exe`。Linux 按 `/usr/bin/google-chrome-stable`、`/usr/bin/google-chrome`、`/opt/google/chrome/chrome`、Edge、Chromium，以及 `PATH` 找。2026-11-29 在一台装了 Chrome 158 的 Linux 桌面上，magpie 的用户服务没有 `DISPLAY`，桌面会话是 `DISPLAY=:1`。进程带上这个 `DISPLAY` 后，调试端口 `/json/version` 返回 `Chrome/158.0.8127.88`。只搜 Windows 路径时，同一台机器会报「没有可用的 Chrome 或 Edge」。
+登录窗口开在 magpie 进程所在的机器上。查找浏览器时要求「是同普通文件并且可执行」。目录不算。Windows 按安装目录和 `PATH` 找 `chrome.exe` 与 `msedge.exe`。Linux 按 `/usr/bin/google-chrome-stable`、`/usr/bin/google-chrome`、`/opt/google/chrome/chrome`、Edge、Chromium，以及 `PATH` 找。2026-11-29 在一台装了 Chrome 158 的 Linux 桌面上，magpie 的用户服务没有 `DISPLAY`，桌面会话是 `DISPLAY=:1`。进程带上这个 `DISPLAY` 后，调试端口 `/json/version` 返回 `Chrome/158.0.8127.88`。只搜 Windows 路径时，同一台机器会报「没有可用的 Chrome 或 Edge」。
 
 ## 十、两次实测的边界情况
 
@@ -178,7 +178,25 @@ App 内嵌的 AI 前端 `ai-helper` 用 localStorage 的 `login_tokenInfo`。该
 - **附件可用**：真实账号上，截图、PDF、DOCX 都能识别。PDF 与 DOCX 由模型自己读出正文，插件只负责上传与挂 fileId。
 - **小图被拒**：32×32 的 PNG 会让上游回「当前图片格式不支持处理」。31 KB 的真实截图可以正常识别。插件把这句话映射成 400 与 `invalid_request`，让客户端换图，而不是当成 502 上游故障。
 
-## 十一、模型可用性
+## 十一、并发
+
+真令牌实测（同一账号，2026-11-29）：
+
+| 同时在跑 | 轮数 | 正确 | 不同模型时的错配 |
+|---|---|---|---|
+| 1 | 2 | 2/2 | 无 |
+| 2 | 2 | 4/4 | 0/4 |
+| 3 | 2 | 6/6 | 0/6 |
+| 4 | 3 | 12/12 | 0/12 |
+| 5 | 2 | 10/10 | 无 |
+| 6 | 5 | 30/30 | 0/18 |
+
+- 默认并发上限 4。可用环境变量 `MCLOUD_MAX_CONCURRENCY` 改，范围 1 到 8。
+- 上游的模型是**账号级状态**：切模型会改整个账号的配置。因此需要切模型的请求会按账号排队，其他请求照常并发。
+- 排队只发生在「请求的模型不是当前模型」时。同一个模型连续发消息不会排队。
+- 高并发下上游偶尔回空流。插件会重试两次，间隔 600 毫秒与 1500 毫秒。
+
+## 十二、模型可用性
 
 2026-11-29 用一个普通个人账号实测。完整目录有 28 个模型。把 28 个模型逐个切换，再各发一句话，看哪个模型在回答。
 
@@ -195,7 +213,7 @@ App 内嵌的 AI 前端 `ai-helper` 用 localStorage 的 `login_tokenInfo`。该
 
 白名单是账号级的。在同一台手机的 App 里能看到 Kimi，不等于这个账号能切到 Kimi。App 展示的是完整目录。
 
-## 十二、能力边界
+## 十三、能力边界
 
 | 能力 | 状态 |
 |---|---|
@@ -215,7 +233,7 @@ App 内嵌的 AI 前端 `ai-helper` 用 localStorage 的 `login_tokenInfo`。该
 
 网页版没有 AI 入口。53 个 JS 文件全部扫描，0 命中。
 
-## 十三、环境变量
+## 十四、环境变量
 
 | 环境变量 | 默认值 | 说明 |
 |---|---|---|

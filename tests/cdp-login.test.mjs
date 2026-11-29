@@ -7,6 +7,7 @@ import {
   credentialFromPageState,
   environmentRecordFromBlock,
   findBrowser,
+  isUsableBrowserPath,
   launchArgs,
   launchEnvironment,
   pickDesktopSession,
@@ -43,6 +44,30 @@ test("页面状态：没登录（空串 / 无 token / 手机号不合法）→ n
   assert.equal(credentialFromPageState({ token: "short", accountPhone: "17812344697" }), null)
   assert.equal(credentialFromPageState({ token: "y".repeat(40), accountPhone: "12345" }), null, "手机号必须像手机号")
   assert.equal(credentialFromPageState("不是 JSON"), null)
+})
+
+test("找浏览器：目录不算浏览器，可执行文件才算", async () => {
+  const fsModule = await import("node:fs")
+  const osModule = await import("node:os")
+  const pathModule = await import("node:path")
+  const temporaryDirectory = fsModule.mkdtempSync(pathModule.join(osModule.tmpdir(), "browser-path-"))
+  const fakeBrowserFile = pathModule.join(temporaryDirectory, "google-chrome")
+  fsModule.writeFileSync(fakeBrowserFile, "#!/bin/sh\n", { mode: 0o755 })
+  assert.equal(isUsableBrowserPath(temporaryDirectory), false, "目录不能当浏览器")
+  assert.equal(isUsableBrowserPath(fakeBrowserFile), true, "文件本身可以用")
+  fsModule.rmSync(temporaryDirectory, { recursive: true, force: true })
+})
+
+test("找浏览器：macOS 从 PATH 找 chromium", () => {
+  const foundBrowser = findBrowser(
+    { PATH: "/opt/homebrew/bin:/usr/local/bin" },
+    {
+      platform: "darwin",
+      homeDirectory: "/Users/user",
+      fileExists: (candidatePath) => candidatePath === path.join("/opt/homebrew/bin", "chromium"),
+    },
+  )
+  assert.equal(foundBrowser, path.join("/opt/homebrew/bin", "chromium"))
 })
 
 test("找浏览器：MCLOUD_BROWSER_EXE 指向不存在的路径就当没有", () => {
