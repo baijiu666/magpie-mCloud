@@ -17,7 +17,7 @@ Provider plugin for the China Mobile Cloud Disk AI named Lingxi. Read [docs/prot
 
 | File | Purpose |
 |---|---|
-| `index.mjs` | Assemble the plugin: `config`, `auth` (login, usage, two options), `loader` (request entry, SSE output), `provider.models` |
+| `index.mjs` | Assemble the plugin: `config`, `auth` (login, usage), `loader` (request entry, SSE output), `provider.models` |
 | `src/protocol.mjs` | Read SSE frames. Join text deltas. Report upstream errors. |
 | `src/api.mjs` | Send HTTP requests: chat, `config/get`, model switch, `getUser` |
 | `src/prompt.mjs` | Turn messages into one `dialogue` string. Put the system text and the tool manual into `dialogueInput.prompt`. |
