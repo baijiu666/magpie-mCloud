@@ -13,7 +13,7 @@ const packageManifest = {
   type: "module",
   main: "./index.mjs",
   exports: "./index.mjs",
-  files: ["index.mjs", "src/", "docs/", "README.md", "LICENSE"],
+  files: ["index.mjs", "src/", "tools/", "docs/", "README.md", "LICENSE"],
   keywords: [
     "magpie",
     "magpie-plugin",
