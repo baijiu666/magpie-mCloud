@@ -28,8 +28,8 @@ function loaderFor(token = TOKEN, opts = {}) {
 test("config：provider 注册正确，未登录也有模型", () => {
   const cfg = {}
   hooks.config(cfg)
-  const providerDeclaration = cfg.provider.yun139
-  assert.ok(providerDeclaration, "provider id 必须是 yun139")
+  const providerDeclaration = cfg.provider.mcloud
+  assert.ok(providerDeclaration, "provider id 必须是 mcloud")
   assert.equal(providerDeclaration.name, "移动云盘灵犀")
   assert.equal(providerDeclaration.npm, "@ai-sdk/openai-compatible")
   const modelIds = Object.keys(providerDeclaration.models)
@@ -41,8 +41,8 @@ test("config：provider 注册正确，未登录也有模型", () => {
   assert.deepEqual(modelEntry.limit, { context: 0, output: 0 }, "上游长度是动态额度，不填假数字")
 })
 
-test("auth：只有浏览器登录、图标、并发、两个开关", () => {
-  assert.equal(hooks.auth.provider, "yun139")
+test("auth：只有浏览器登录、图标、并发上限、没有插件开关", () => {
+  assert.equal(hooks.auth.provider, "mcloud")
   assert.match(hooks.auth.icon, /^data:image\//)
   assert.equal(hooks.auth.maxConcurrency, 4, "实测 1-6 并发都正常，默认取 4")
   assert.equal(hooks.auth.refresh, undefined, "没有续期通路就不要给钩子")
@@ -53,14 +53,7 @@ test("auth：只有浏览器登录、图标、并发、两个开关", () => {
   assert.equal(hooks.auth.methods[0].type, "oauth")
   assert.ok(typeof oauthMethod.authorize === "function")
 
-  const optionsByKey = Object.fromEntries(hooks.auth.options.map((optionEntry) => [optionEntry.key, optionEntry]))
-  assert.ok(optionsByKey.web_search, "缺联网搜索开关")
-  assert.ok(optionsByKey.think_off, "缺关闭深度思考开关")
-  for (const optionEntry of Object.values(optionsByKey)) {
-    assert.match(optionEntry.key, /^[a-z0-9_-]{1,40}$/)
-    assert.equal(optionEntry.default, false)
-    assert.ok(optionEntry.label.length <= 60 && optionEntry.description.length <= 300)
-  }
+  assert.deepEqual(hooks.auth.options, [], "联网搜索固定开、深度思考按模型能力，不再给插件开关")
 })
 
 test("浏览器登录：被 MCLOUD_DISABLE_CDP 关掉 → 说明是开关问题，不是没浏览器", async () => {
@@ -213,6 +206,8 @@ test("端到端：模型切换走账号级接口，请求体里没有 model 字�
   assert.equal(modelSwitches.at(-1).body.modelType, "blian_qwen38_max")
   const chatRequest = fakeUpstream.chats().at(-1)
   assert.equal("model" in chatRequest.body.dialogueInput, false, "对话请求体里不该有模型字段")
+  assert.equal(chatRequest.body.dialogueInput.enableForceNetworkSearch, true, "联网搜索固定开")
+  assert.equal(chatRequest.body.dialogueInput.enableModelThinking, true, "支持的模型固定开深度思考")
 })
 
 test("端到端：没有令牌 → 401，不打上游", async () => {
@@ -248,7 +243,7 @@ test("端到端：不支持的端点 → 501", async () => {
 
 test("package.json：入口、清单、图标与代码里那份一致", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"))
-  assert.equal(pkg.name, "magpie-mCloud")
+  assert.equal(pkg.name, "@baijiu666/magpie-mcloud")
   assert.equal(pkg.type, "module")
   assert.equal(pkg.main, "./index.mjs")
   assert.ok(pkg.files.includes("index.mjs"))

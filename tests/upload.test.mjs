@@ -65,6 +65,17 @@ test("同一份内容第二次不再上传（缓存）", async () => {
   assert.equal(fakeUpstream.uploads().length, uploadCountBefore, "缓存命中就不该再打上传接口")
 })
 
+test("不同账号不共用上传缓存", async () => {
+  clearUploadCache()
+  fakeUpstream.setUploadRapid(false)
+  const firstUpload = await uploadToCloud({ authorization: TOKEN, buffer: PNG, mime: "image/png" })
+  const uploadCountBefore = fakeUpstream.uploads().length
+  const otherToken = basicToken({ phone: "13900139000", secret: "upload0002" })
+  const secondUpload = await uploadToCloud({ authorization: otherToken, buffer: PNG, mime: "image/png" })
+  assert.equal(secondUpload.rapid, false, "不同账号必须重新上传")
+  assert.ok(fakeUpstream.uploads().length > uploadCountBefore, "缓存键必须含账号")
+})
+
 test("秒传：只 create，不 PUT 也不 complete", async () => {
   clearUploadCache()
   fakeUpstream.setUploadRapid(true)
@@ -111,6 +122,45 @@ test("端到端：图片消息 → 上传 → 对话请求里挂 attachmentTypeL
   assert.equal(chatRequest.dialogueInput.attachment.fileList[0].fileId, "f-test-1")
   assert.match(chatRequest.dialogueInput.dialogue, /\[图片\]/, "正文里留占位，别把 base64 塞进提示词")
   assert.ok(!chatRequest.dialogueInput.dialogue.includes("base64"), "base64 绝不能进提示词")
+})
+
+test("附件上传失败：明确报错，不发对话请求，也不静默丢文件", async () => {
+  clearUploadCache()
+  fakeUpstream.setUploadDown(true)
+  try {
+    fakeUpstream.setChatHandler((_requestBody, _requestObject, responseObject) => {
+      responseObject.writeHead(200, { "content-type": "text/event-stream" })
+      responseObject.write(frame("不该走到这里", { finishReason: "stop" }))
+      responseObject.end()
+    })
+    const hooks = await LingxiPlugin({})
+    const loader = await hooks.auth.loader(async () => ({ type: "api", key: basicToken({ secret: "upload0004" }) }))
+    const chatCountBefore = fakeUpstream.chats().length
+    const responseObject = await loader.fetch(`${loader.baseURL}/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        model: "huoshan_deepseek_v4_1_flash",
+        stream: false,
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: "这张图是什么" },
+              { type: "image_url", image_url: { url: "data:image/png;base64," + PNG.toString("base64") } },
+            ],
+          },
+        ],
+      }),
+    })
+    assert.equal(responseObject.status, 502)
+    const errorBody = await responseObject.json()
+    assert.match(errorBody.error.message, /附件上传失败/)
+    assert.match(errorBody.error.message, /上传服务暂时不可用/)
+    assert.equal(fakeUpstream.chats().length, chatCountBefore, "附件失败时不该继续对话")
+  } finally {
+    fakeUpstream.setUploadDown(false)
+  }
 })
 
 test("端到端：文档分片 → attachmentTypeList:[5]", async () => {
@@ -184,7 +234,7 @@ test("模型能力：声明了附件能力", async () => {
   const hooks = await LingxiPlugin({})
   const cfg = {}
   hooks.config(cfg)
-  const modelEntry = cfg.provider.yun139.models["huoshan_deepseek_v4_1_flash"]
+  const modelEntry = cfg.provider.mcloud.models["huoshan_deepseek_v4_1_flash"]
   assert.equal(modelEntry.capabilities.attachment, true)
   assert.deepEqual(modelEntry.modalities.input, ["text", "image"])
 })

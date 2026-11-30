@@ -4,7 +4,6 @@ import test from "node:test"
 
 import {
   credentialCandidatesFromPageProbe,
-  credentialFromPageState,
   environmentRecordFromBlock,
   findBrowser,
   isUsableBrowserPath,
@@ -23,27 +22,18 @@ test("启动参数：独立 profile + 调试端口 + 登录页，且不影响用
   assert.equal(args.at(-1), "https://yun.139.com/w/#/", "URL 放最后，Chrome 才当页面打开")
 })
 
-test("页面状态：从 MCloudVM 的 auth 里取 token + 手机号拼 Basic", () => {
-  const state = JSON.stringify({ token: "t".repeat(40), accountPhone: "17812344697" })
-  const credentialEntry = credentialFromPageState(state)
-  assert.ok(credentialEntry)
-  assert.equal(credentialEntry.phone, "17812344697")
-  const decodedAuthorization = Buffer.from(credentialEntry.authorization.slice(6), "base64").toString("utf8")
+test("页面探测：JSON 字符串里的 auth 出候选，手机号带分隔符也认", () => {
+  const state = JSON.stringify({ auth: { token: "t".repeat(40), accountPhone: "178 1234 4697" } })
+  const candidateList = credentialCandidatesFromPageProbe(state)
+  assert.equal(candidateList.length, 1)
+  assert.equal(candidateList[0].phone, "17812344697")
+  const decodedAuthorization = Buffer.from(candidateList[0].authorization.slice(6), "base64").toString("utf8")
   assert.equal(decodedAuthorization, `mobile:17812344697:${"t".repeat(40)}`)
 })
 
-test("页面状态：手机号带分隔符也要认", () => {
-  const credentialEntry = credentialFromPageState({ token: "x".repeat(32), accountPhone: "178 1234 4697" })
-  assert.equal(credentialEntry.phone, "17812344697")
-})
-
-test("页面状态：没登录（空串 / 无 token / 手机号不合法）→ null", () => {
-  assert.equal(credentialFromPageState(""), null)
-  assert.equal(credentialFromPageState("{}"), null)
-  assert.equal(credentialFromPageState({ token: "", accountPhone: "17812344697" }), null)
-  assert.equal(credentialFromPageState({ token: "short", accountPhone: "17812344697" }), null)
-  assert.equal(credentialFromPageState({ token: "y".repeat(40), accountPhone: "12345" }), null, "手机号必须像手机号")
-  assert.equal(credentialFromPageState("不是 JSON"), null)
+test("页面探测：没登录（空 token / 手机号不合法）→ 无候选", () => {
+  assert.deepEqual(credentialCandidatesFromPageProbe({ auth: { token: "", accountPhone: "17812344697" } }), [])
+  assert.deepEqual(credentialCandidatesFromPageProbe({ auth: { token: "y".repeat(40), accountPhone: "12345" } }), [])
 })
 
 test("找浏览器：目录不算浏览器，可执行文件才算", async () => {

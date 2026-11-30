@@ -145,34 +145,40 @@ function successFrom(loginResult) {
   }
 }
 
-function decideThinking(body, optionOn) {
-  if (optionOn("think_off")) return false
-  const effort = String(body?.reasoning_effort ?? body?.reasoning?.effort ?? "").toLowerCase()
-  if (!effort) return false
-  return !["off", "none", "disable", "disabled"].includes(effort)
+async function modelSupportsThinking({ authorization, modelType, signal }) {
+  if (!modelType) return true
+  const catalog = await accountModels({ authorization, signal }).catch(() => [])
+  const matchingModel = catalog.find((modelEntry) => modelEntry.code === modelType)
+  return matchingModel ? matchingModel.thinking !== false : true
+}
+
+function usageOf(turnResult) {
+  const promptTokens = estimateTokens(turnResult.promptText)
+  const completionTokens = estimateTokens(turnResult.text) + estimateTokens(turnResult.reasoning)
+  return {
+    prompt_tokens: promptTokens,
+    completion_tokens: completionTokens,
+    total_tokens: promptTokens + completionTokens,
+  }
+}
+
+function turnErrorResponse(turnResult) {
+  return errorResponse({ message: turnResult.error, code: turnResult.code, status: 502 })
+}
+
+function attachmentFailure(attachmentError) {
+  return jsonError(
+    502,
+    `附件上传失败：${String(attachmentError?.message || attachmentError)}。文件没有送到云盘；去掉附件重发，或稍后再试。`,
+    CODES.upstreamError,
+  )
 }
 
 export const LingxiPlugin = async (input = {}) => {
-  const optionOn = (key) => input?.magpie?.option?.(PROVIDER, key) === true
-
-  const options = [
-    {
-      key: "web_search",
-      label: "联网搜索",
-      description:
-        "开着时每轮都要求上游联网搜索；关着跟随你在云盘 App 里设的账号开关（推荐关：更省额度，也不容易被路由成功能卡片）",
-      default: false,
-    },
-    {
-      key: "think_off",
-      label: "关闭深度思考",
-      description: "开着时每轮都要求上游不思考，回答更快；关着按模型是否支持、以及客户端给的档位决定",
-      default: false,
-    },
-  ]
+  const options = []
 
   return {
-    config(providerConfig) {
+    async config(providerConfig) {
       providerConfig.provider ??= {}
       providerConfig.provider[PROVIDER] ??= {
         name: PROVIDER_NAME,
@@ -319,11 +325,16 @@ export const LingxiPlugin = async (input = {}) => {
               return errorResponse(errorObject)
             }
 
-            const attachment = await collectAttachment({
-              authorization: credential.authorization,
-              messages: parsedBody.messages || [],
-              signal: abortController.signal,
-            }).catch(() => null)
+            let attachment = null
+            try {
+              attachment = await collectAttachment({
+                authorization: credential.authorization,
+                messages: parsedBody.messages || [],
+                signal: abortController.signal,
+              })
+            } catch (attachmentError) {
+              return attachmentFailure(attachmentError)
+            }
 
             const executeTurn = async (hooks) => {
               if (resolvedModelType) {
@@ -343,8 +354,12 @@ export const LingxiPlugin = async (input = {}) => {
                   .filter((messageEntry) => messageEntry?.role === "system")
                   .map((messageEntry) => String(messageEntry.content ?? ""))
                   .join("\n\n"),
-                thinking: decideThinking(parsedBody, optionOn),
-                webSearch: optionOn("web_search"),
+                thinking: await modelSupportsThinking({
+                  authorization: credential.authorization,
+                  modelType: resolvedModelType,
+                  signal: abortController.signal,
+                }),
+                webSearch: true,
                 signal: abortController.signal,
                 ...hooks,
               })
@@ -358,27 +373,13 @@ export const LingxiPlugin = async (input = {}) => {
             if (!wantsStream) {
               try {
                 const turnResult = await callTurn({})
-                if (turnResult.error) {
-                  return errorResponse({
-                    message: turnResult.error,
-                    code: turnResult.code,
-                    status: turnResult.code === "10030301" ? 502 : 502,
-                  })
-                }
+                if (turnResult.error) return turnErrorResponse(turnResult)
                 if (turnResult.card && !turnResult.text) {
                   return jsonError(
                     502,
                     "上游把这句话当成了功能请求，返回了推荐卡片（没有真正回答）。换个说法再试一次。",
                     CODES.upstreamError,
                   )
-                }
-                const usage = {
-                  prompt_tokens: estimateTokens(turnResult.promptText),
-                  completion_tokens: estimateTokens(turnResult.text) + estimateTokens(turnResult.reasoning),
-                  total_tokens:
-                    estimateTokens(turnResult.promptText) +
-                    estimateTokens(turnResult.text) +
-                    estimateTokens(turnResult.reasoning),
                 }
                 return Response.json({
                   id: `chatcmpl-${crypto.randomUUID()}`,
@@ -405,7 +406,7 @@ export const LingxiPlugin = async (input = {}) => {
                       finish_reason: turnResult.toolCalls.length ? "tool_calls" : "stop",
                     },
                   ],
-                  usage,
+                  usage: usageOf(turnResult),
                 })
               } catch (errorObject) {
                 return errorResponse(errorObject)
@@ -443,12 +444,7 @@ export const LingxiPlugin = async (input = {}) => {
                     onReasoning: (reasoningDelta) => chunk({ reasoning_content: reasoningDelta }),
                   })
                   if (turnResult.error) {
-                    const mappedResponse = errorResponse({
-                      message: turnResult.error,
-                      code: turnResult.code,
-                      status: 502,
-                    })
-                    const errorPayload = await mappedResponse.json().catch(() => ({
+                    const errorPayload = await turnErrorResponse(turnResult).json().catch(() => ({
                       error: { message: turnResult.error },
                     }))
                     send(errorPayload)
@@ -473,14 +469,7 @@ export const LingxiPlugin = async (input = {}) => {
                     created,
                     model: modelId,
                     choices: [],
-                    usage: {
-                      prompt_tokens: estimateTokens(turnResult.promptText),
-                      completion_tokens: estimateTokens(turnResult.text) + estimateTokens(turnResult.reasoning),
-                      total_tokens:
-                        estimateTokens(turnResult.promptText) +
-                        estimateTokens(turnResult.text) +
-                        estimateTokens(turnResult.reasoning),
-                    },
+                    usage: usageOf(turnResult),
                   })
                   writeText("data: [DONE]\n\n")
                 } catch (errorObject) {
@@ -573,5 +562,3 @@ export const LingxiPlugin = async (input = {}) => {
     },
   }
 }
-
-export const internalHelpers = { decideThinking, rawOf: readRawCredential, credentialOf }

@@ -105,7 +105,14 @@ MClaw 帧用 `params.agentType:"mclaw"` 区分。该帧还带 `params.agentId`�
 | 联网搜索 | `enableForceNetworkSearch` | `networkSearchStatus` | 布尔值。传 `false` 是正常值。App 也这么传 |
 | 模型 | 请求体里没有该字段 | `modelType` | 账号级。切换后全局生效 |
 
-App 的默认值是联网搜索开、深度思考关，见 @2036595 和 @2041591。每个模型带 `enableSetThinking` 和 `enableNetworkSearch` 两个能力位。模型不支持某项能力时，请求里的对应字段也是 `false`。因此给不支持的模型提供思考档位会造成误解。本插件按能力位决定是否提供思考开关，见 `src/models.mjs`。
+App 的默认值是联网搜索开、深度思考关，见 @2036595 和 @2041591。每个模型带 `enableSetThinking` 和 `enableNetworkSearch` 两个能力位。模型不支持某项能力时，请求里的对应字段也是 `false`。
+
+本插件不给这两项开关：
+
+- **联网搜索固定开**：每轮都传 `enableForceNetworkSearch: true`。
+- **深度思考按模型能力固定开**：模型带 `enableSetThinking: true` 就传 `enableModelThinking: true`，否则传 `false`。
+
+2026-11-30 真机实测：`blian_deepseek_v4_pro` 与 `blian_qwen38_max` 收到思考字段 `true`，`huoshan_glm_5_3` 收到 `false`。三轮的搜索字段都是 `true`，回答里带 `[8]`、`[19]` 这类引用编号，说明联网检索确实生效。
 
 ## 六、工具调用
 

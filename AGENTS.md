@@ -17,7 +17,7 @@ Provider plugin for the China Mobile Cloud Disk AI named Lingxi. Read [docs/prot
 
 | File | Purpose |
 |---|---|
-| `index.mjs` | Assemble the plugin: `config`, `auth` (login, usage, two options), `loader` (request entry, SSE output), `provider.models` |
+| `index.mjs` | Assemble the plugin: `config`, `auth` (login, usage), `loader` (request entry, SSE output), `provider.models` |
 | `src/protocol.mjs` | Read SSE frames. Join text deltas. Report upstream errors. |
 | `src/api.mjs` | Send HTTP requests: chat, `config/get`, model switch, `getUser` |
 | `src/prompt.mjs` | Turn messages into one `dialogue` string. Put the system text and the tool manual into `dialogueInput.prompt`. |
@@ -53,5 +53,6 @@ node tools/gen-package.mjs
 - A streamed reply starts with status 200. Report a later failure as an SSE error frame with a code and a status.
 - The upstream can send an empty stream with no error. Retry the turn two times, after 600 ms and 1500 ms.
 - Concurrency: 1, 2, 3, 4, 5 and 6 parallel turns all passed with a real token. The default cap is 4. Set `MCLOUD_MAX_CONCURRENCY` from 1 to 8 to change it.
+- The plugin declares no options. Web search is always on. Thinking follows the model capability bit `enableSetThinking`.
 - The upstream model is account state. A turn that needs a model switch waits in a per-account queue. Same-model turns do not wait.
 - The upstream rejects a small or odd PNG with 当前图片格式不支持处理. Map that text to status 400 and code invalid_request.

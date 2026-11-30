@@ -1,6 +1,6 @@
 const SDK_PACKAGE = "@ai-sdk/openai-compatible"
 
-export const PROVIDER = "yun139"
+export const PROVIDER = "mcloud"
 export const PROVIDER_NAME = "移动云盘灵犀"
 
 export const AI_BASE = (process.env.MCLOUD_AI_BASE || "https://ai.yun.139.com").replace(/\/+$/, "")

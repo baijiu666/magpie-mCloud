@@ -41,22 +41,62 @@ export function renderMessage(messageRecord) {
   return text
 }
 
+const MESSAGE_SEPARATOR = "\n\n"
+
+function joinedLengthOf(renderedEntries) {
+  if (!renderedEntries.length) return 0
+  const characterCount = renderedEntries.reduce(
+    (lengthSum, renderedEntry) => lengthSum + renderedEntry.messageText.length,
+    0,
+  )
+  return characterCount + MESSAGE_SEPARATOR.length * (renderedEntries.length - 1)
+}
+
 export function buildDialogue(messages, { budget = DEFAULT_BUDGET } = {}) {
   const messageList = (Array.isArray(messages) ? messages : []).filter(
     (messageRecord) => messageRecord && messageRecord.role && messageRecord.role !== "system",
   )
-  const renderedMessages = messageList.map(renderMessage).filter(Boolean)
-  const lastUser = [...messageList].reverse().find((messageRecord) => messageRecord.role === "user")
-  const lastText = lastUser ? renderMessage(lastUser) : ""
+  const renderedEntries = messageList
+    .map((messageRecord) => renderMessage(messageRecord))
+    .map((messageText, messageIndex) => ({ messageIndex, messageText }))
+    .filter((renderedEntry) => renderedEntry.messageText)
+  if (!renderedEntries.length) return ""
 
-  let keptMessages = renderedMessages.slice()
-  const totalLength = () => keptMessages.join("\n\n").length
-  while (keptMessages.length > 2 && totalLength() > budget) keptMessages.shift()
-  let dialogueText = keptMessages.join("\n\n")
-  if (dialogueText.length > budget) {
-    dialogueText = lastText && lastText.length < budget ? lastText : dialogueText.slice(0, budget)
+  const lastUserIndex = messageList.findLastIndex((messageRecord) => messageRecord.role === "user")
+  const lastUserPosition = renderedEntries.findIndex(
+    (renderedEntry) => renderedEntry.messageIndex === lastUserIndex,
+  )
+  const keptEntries = renderedEntries.slice()
+  let totalLength = joinedLengthOf(keptEntries)
+  let firstKeptPosition = 0
+  const lastDroppablePosition = lastUserPosition >= 0 ? lastUserPosition - 1 : keptEntries.length - 2
+  while (keptEntries.length > 2 && totalLength > budget && firstKeptPosition <= lastDroppablePosition) {
+    totalLength -= keptEntries[0].messageText.length + MESSAGE_SEPARATOR.length
+    keptEntries.shift()
+    firstKeptPosition++
   }
-  return dialogueText
+
+  const keptText = keptEntries.map((renderedEntry) => renderedEntry.messageText).join(MESSAGE_SEPARATOR)
+  if (totalLength <= budget) return keptText
+
+  const lastUserEntryPosition = keptEntries.findIndex(
+    (renderedEntry) => renderedEntry.messageIndex === lastUserIndex,
+  )
+  if (lastUserEntryPosition < 0) return keptText.slice(-budget)
+
+  const lastUserText = keptEntries[lastUserEntryPosition].messageText
+  if (lastUserText.length >= budget) return lastUserText
+
+  const prefixEntries = keptEntries.slice(0, lastUserEntryPosition)
+  const userStart = prefixEntries.length ? joinedLengthOf(prefixEntries) + MESSAGE_SEPARATOR.length : 0
+  const userEnd = userStart + lastUserText.length
+  const overflow = totalLength - budget
+  const prefixCut = Math.min(overflow, userStart)
+  const trimmedText = keptText.slice(prefixCut)
+  const remainingOverflow = overflow - prefixCut
+  if (remainingOverflow <= 0) return trimmedText
+  const userEndAfterCut = userEnd - prefixCut
+  return trimmedText.slice(0, Math.max(userEndAfterCut, trimmedText.length - remainingOverflow))
 }
 
 export function buildSystemPrompt({ system = "", tools = [] } = {}) {
