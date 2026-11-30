@@ -12,11 +12,16 @@ function sleepBeforeEmptyRetry(retryIndex) {
 const HELD_OUTPUT_LIMIT = 64
 const BROKEN_MARKUP_PATTERN = /<\/?(?:arg_value|DSML|invoke|parameter)\b/i
 
+function isCjkCodeUnit(codeUnit) {
+  return (codeUnit >= 0x3400 && codeUnit <= 0x9fff) || (codeUnit >= 0xf900 && codeUnit <= 0xfaff)
+}
+
 export function estimateTokens(text) {
   const sourceText = String(text || "")
-  if (!sourceText) return 0
   let cjkCount = 0
-  for (const character of sourceText) if (/[\u3400-\u9fff\uf900-\ufaff]/.test(character)) cjkCount++
+  for (let characterIndex = 0; characterIndex < sourceText.length; characterIndex++) {
+    if (isCjkCodeUnit(sourceText.charCodeAt(characterIndex))) cjkCount++
+  }
   return Math.round(cjkCount + (sourceText.length - cjkCount) / 4)
 }
 

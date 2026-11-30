@@ -211,23 +211,6 @@ export function launchArgs({ port, profile, url = LOGIN_PAGE }) {
   ]
 }
 
-export function credentialFromPageState(state) {
-  let pageState = state
-  if (typeof pageState === "string") {
-    try {
-      pageState = JSON.parse(pageState)
-    } catch {
-      return null
-    }
-  }
-  if (!pageState || typeof pageState !== "object") return null
-  const token = String(pageState.token || pageState.authToken || "").trim()
-  const phone = String(pageState.accountPhone || pageState.account || "").replace(/[\s-]/g, "")
-  if (token.length < 16) return null
-  if (!/^1[3-9]\d{9}$/.test(phone)) return null
-  return { token, phone, authorization: `Basic ${Buffer.from(`mobile:${phone}:${token}`, "utf8").toString("base64")}` }
-}
-
 const PHONE_NUMBER_PATTERN = /1[3-9]\d{9}/
 const TOKEN_SHAPED_PATTERN = /^[A-Za-z0-9+/=_.:-]{16,400}$/
 
@@ -369,12 +352,16 @@ function connect(url) {
   })
 }
 
-async function cdpVersion(port, timeoutMs = 20000) {
-  const deadline = Date.now() + timeoutMs
+async function readDevToolsEndpoint(profile, hasBrowserExited) {
+  const activePortPath = path.join(profile, "DevToolsActivePort")
+  const deadline = Date.now() + 20000
   for (;;) {
+    if (hasBrowserExited()) throw new Error("登录窗口没起来：浏览器进程已退出")
     try {
-      const versionResponse = await fetch(`http://127.0.0.1:${port}/json/version`)
-      if (versionResponse.ok) return versionResponse.json()
+      const [portLine = "", websocketPathLine = ""] = fileSystem.readFileSync(activePortPath, "utf8").split(/\r?\n/)
+      const debugPort = Number(portLine)
+      const websocketPath = websocketPathLine.trim()
+      if (Number.isInteger(debugPort) && debugPort > 0 && websocketPath) return { debugPort, websocketPath }
     } catch {}
     if (Date.now() > deadline) throw new Error("浏览器调试端口没起来（可能被安全软件拦了）")
     await sleep(250)
@@ -398,21 +385,30 @@ export async function startLoginWindow({ url = LOGIN_PAGE, env = process.env } =
   const browserExecutable = findBrowser(env)
   if (!browserExecutable) throw new Error("没找到 Chrome/Edge：装一个，或用 MCLOUD_BROWSER_EXE 指定路径")
 
-  const port = 9200 + Math.floor(Math.random() * 600)
   const profile = fileSystem.mkdtempSync(path.join(operatingSystem.tmpdir(), "yun139-login-"))
   let spawnFunction
   try {
     spawnFunction = await getSpawnFunction()
   } catch {
+    fileSystem.rmSync(profile, { recursive: true, force: true })
     throw new Error("当前运行环境不提供子进程能力，无法启动登录窗口。请检查系统设置后重试")
   }
-  const browserProcess = spawnFunction(browserExecutable, launchArgs({ port, profile, url }), {
-    stdio: "ignore",
-    windowsHide: false,
-    env: launchEnvironment(env, readDesktopSessionEnvironment()),
-  })
+  let browserProcess
+  try {
+    browserProcess = spawnFunction(browserExecutable, launchArgs({ port: 0, profile, url }), {
+      stdio: "ignore",
+      windowsHide: false,
+      env: launchEnvironment(env, readDesktopSessionEnvironment()),
+    })
+  } catch (spawnError) {
+    fileSystem.rmSync(profile, { recursive: true, force: true })
+    throw spawnError
+  }
   let browserExited = false
   browserProcess.on("exit", () => {
+    browserExited = true
+  })
+  browserProcess.on("error", () => {
     browserExited = true
   })
 
@@ -431,14 +427,19 @@ export async function startLoginWindow({ url = LOGIN_PAGE, env = process.env } =
     }, 1500)
   }
 
-  const debuggerVersion = await cdpVersion(port).catch((startupError) => {
+  let debugPort
+  let browserLevelClient
+  try {
+    const debuggerEndpoint = await readDevToolsEndpoint(profile, () => browserExited)
+    debugPort = debuggerEndpoint.debugPort
+    browserLevelClient = await connect(`ws://127.0.0.1:${debugPort}${debuggerEndpoint.websocketPath}`)
+  } catch (startupError) {
     stopWindow()
     throw startupError
-  })
-  const browserLevelClient = await connect(debuggerVersion.webSocketDebuggerUrl)
+  }
 
   return {
-    port,
+    port: debugPort,
     profile,
     stop: stopWindow,
     async waitForLogin({ timeoutMs = 300_000, intervalMs = 1500, verify } = {}) {
@@ -451,7 +452,7 @@ export async function startLoginWindow({ url = LOGIN_PAGE, env = process.env } =
           if (Date.now() > deadline) return { ok: false, reason: `等了 ${Math.round(timeoutMs / 1000)} 秒还没登录成功` }
 
           if (!pageLevelClient) {
-            const pageTargetInfo = await pageTarget(port)
+            const pageTargetInfo = await pageTarget(debugPort)
             if (pageTargetInfo?.webSocketDebuggerUrl) {
               try {
                 pageLevelClient = await connect(pageTargetInfo.webSocketDebuggerUrl)

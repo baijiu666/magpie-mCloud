@@ -100,10 +100,12 @@ const sourceModuleFiles = fileSystem
 
 {
   const entryModuleText = readRepositoryFile("index.mjs")
-  for (const forbiddenToken of ["http.createServer", "server.listen", "writeFileSync"]) {
-    if (entryModuleText.includes(forbiddenToken)) checkFailed(`index.mjs 的代码里出现了 ${forbiddenToken}`)
-  }
-  checkPassed("插件不监听端口、不写文件")
+  const foundForbiddenTokens = ["http.createServer", "server.listen", "writeFileSync"].filter((forbiddenToken) =>
+    entryModuleText.includes(forbiddenToken),
+  )
+  if (foundForbiddenTokens.length) {
+    foundForbiddenTokens.forEach((forbiddenToken) => checkFailed(`index.mjs 的代码里出现了 ${forbiddenToken}`))
+  } else checkPassed("插件不监听端口、不写文件")
 }
 
 {

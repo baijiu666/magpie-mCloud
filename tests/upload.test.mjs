@@ -124,6 +124,45 @@ test("端到端：图片消息 → 上传 → 对话请求里挂 attachmentTypeL
   assert.ok(!chatRequest.dialogueInput.dialogue.includes("base64"), "base64 绝不能进提示词")
 })
 
+test("附件上传失败：明确报错，不发对话请求，也不静默丢文件", async () => {
+  clearUploadCache()
+  fakeUpstream.setUploadDown(true)
+  try {
+    fakeUpstream.setChatHandler((_requestBody, _requestObject, responseObject) => {
+      responseObject.writeHead(200, { "content-type": "text/event-stream" })
+      responseObject.write(frame("不该走到这里", { finishReason: "stop" }))
+      responseObject.end()
+    })
+    const hooks = await LingxiPlugin({})
+    const loader = await hooks.auth.loader(async () => ({ type: "api", key: basicToken({ secret: "upload0004" }) }))
+    const chatCountBefore = fakeUpstream.chats().length
+    const responseObject = await loader.fetch(`${loader.baseURL}/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        model: "huoshan_deepseek_v4_1_flash",
+        stream: false,
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: "这张图是什么" },
+              { type: "image_url", image_url: { url: "data:image/png;base64," + PNG.toString("base64") } },
+            ],
+          },
+        ],
+      }),
+    })
+    assert.equal(responseObject.status, 502)
+    const errorBody = await responseObject.json()
+    assert.match(errorBody.error.message, /附件上传失败/)
+    assert.match(errorBody.error.message, /上传服务暂时不可用/)
+    assert.equal(fakeUpstream.chats().length, chatCountBefore, "附件失败时不该继续对话")
+  } finally {
+    fakeUpstream.setUploadDown(false)
+  }
+})
+
 test("端到端：文档分片 → attachmentTypeList:[5]", async () => {
   clearUploadCache()
   fakeUpstream.setUploadRapid(false)

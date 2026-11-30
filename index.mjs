@@ -152,6 +152,28 @@ async function modelSupportsThinking({ authorization, modelType, signal }) {
   return matchingModel ? matchingModel.thinking !== false : true
 }
 
+function usageOf(turnResult) {
+  const promptTokens = estimateTokens(turnResult.promptText)
+  const completionTokens = estimateTokens(turnResult.text) + estimateTokens(turnResult.reasoning)
+  return {
+    prompt_tokens: promptTokens,
+    completion_tokens: completionTokens,
+    total_tokens: promptTokens + completionTokens,
+  }
+}
+
+function turnErrorResponse(turnResult) {
+  return errorResponse({ message: turnResult.error, code: turnResult.code, status: 502 })
+}
+
+function attachmentFailure(attachmentError) {
+  return jsonError(
+    502,
+    `附件上传失败：${String(attachmentError?.message || attachmentError)}。文件没有送到云盘；去掉附件重发，或稍后再试。`,
+    CODES.upstreamError,
+  )
+}
+
 export const LingxiPlugin = async (input = {}) => {
   const options = []
 
@@ -303,11 +325,16 @@ export const LingxiPlugin = async (input = {}) => {
               return errorResponse(errorObject)
             }
 
-            const attachment = await collectAttachment({
-              authorization: credential.authorization,
-              messages: parsedBody.messages || [],
-              signal: abortController.signal,
-            }).catch(() => null)
+            let attachment = null
+            try {
+              attachment = await collectAttachment({
+                authorization: credential.authorization,
+                messages: parsedBody.messages || [],
+                signal: abortController.signal,
+              })
+            } catch (attachmentError) {
+              return attachmentFailure(attachmentError)
+            }
 
             const executeTurn = async (hooks) => {
               if (resolvedModelType) {
@@ -346,27 +373,13 @@ export const LingxiPlugin = async (input = {}) => {
             if (!wantsStream) {
               try {
                 const turnResult = await callTurn({})
-                if (turnResult.error) {
-                  return errorResponse({
-                    message: turnResult.error,
-                    code: turnResult.code,
-                    status: turnResult.code === "10030301" ? 502 : 502,
-                  })
-                }
+                if (turnResult.error) return turnErrorResponse(turnResult)
                 if (turnResult.card && !turnResult.text) {
                   return jsonError(
                     502,
                     "上游把这句话当成了功能请求，返回了推荐卡片（没有真正回答）。换个说法再试一次。",
                     CODES.upstreamError,
                   )
-                }
-                const usage = {
-                  prompt_tokens: estimateTokens(turnResult.promptText),
-                  completion_tokens: estimateTokens(turnResult.text) + estimateTokens(turnResult.reasoning),
-                  total_tokens:
-                    estimateTokens(turnResult.promptText) +
-                    estimateTokens(turnResult.text) +
-                    estimateTokens(turnResult.reasoning),
                 }
                 return Response.json({
                   id: `chatcmpl-${crypto.randomUUID()}`,
@@ -393,7 +406,7 @@ export const LingxiPlugin = async (input = {}) => {
                       finish_reason: turnResult.toolCalls.length ? "tool_calls" : "stop",
                     },
                   ],
-                  usage,
+                  usage: usageOf(turnResult),
                 })
               } catch (errorObject) {
                 return errorResponse(errorObject)
@@ -431,12 +444,7 @@ export const LingxiPlugin = async (input = {}) => {
                     onReasoning: (reasoningDelta) => chunk({ reasoning_content: reasoningDelta }),
                   })
                   if (turnResult.error) {
-                    const mappedResponse = errorResponse({
-                      message: turnResult.error,
-                      code: turnResult.code,
-                      status: 502,
-                    })
-                    const errorPayload = await mappedResponse.json().catch(() => ({
+                    const errorPayload = await turnErrorResponse(turnResult).json().catch(() => ({
                       error: { message: turnResult.error },
                     }))
                     send(errorPayload)
@@ -461,14 +469,7 @@ export const LingxiPlugin = async (input = {}) => {
                     created,
                     model: modelId,
                     choices: [],
-                    usage: {
-                      prompt_tokens: estimateTokens(turnResult.promptText),
-                      completion_tokens: estimateTokens(turnResult.text) + estimateTokens(turnResult.reasoning),
-                      total_tokens:
-                        estimateTokens(turnResult.promptText) +
-                        estimateTokens(turnResult.text) +
-                        estimateTokens(turnResult.reasoning),
-                    },
+                    usage: usageOf(turnResult),
                   })
                   writeText("data: [DONE]\n\n")
                 } catch (errorObject) {
@@ -561,5 +562,3 @@ export const LingxiPlugin = async (input = {}) => {
     },
   }
 }
-
-export const _internal = { rawOf: readRawCredential, credentialOf }

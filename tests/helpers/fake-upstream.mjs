@@ -64,6 +64,7 @@ export async function startFakeUpstream(opts = {}) {
   let chatHandler = opts.chat || null
   let configGetDown = false
   let rapidUploadEnabled = false
+  let uploadDown = false
   const server = http.createServer(async (requestObject, responseObject) => {
     if (requestObject.method === "OPTIONS") {
       responseObject.writeHead(204, { "access-control-allow-origin": "*" })
@@ -84,6 +85,10 @@ export async function startFakeUpstream(opts = {}) {
       return sendSseStream([frame("你"), frame("你好"), frame("你好！"), stopFrame()])
     }
     if (path === "/hcy/file/create") {
+      if (uploadDown) {
+        responseObject.writeHead(500, { "content-type": "application/json" })
+        return responseObject.end(JSON.stringify({ success: false, message: "上传服务暂时不可用" }))
+      }
       const host = requestObject.headers.host
       const fileCreateData = rapidUploadEnabled
         ? { fileId: "f-test-1", rapidUpload: true }
@@ -157,6 +162,9 @@ export async function startFakeUpstream(opts = {}) {
     },
     setUploadRapid: (rapidFlagValue) => {
       rapidUploadEnabled = !!rapidFlagValue
+    },
+    setUploadDown: (downFlagValue) => {
+      uploadDown = !!downFlagValue
     },
     uploads: () =>
       recordedRequests.filter(
