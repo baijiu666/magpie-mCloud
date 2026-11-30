@@ -6,7 +6,7 @@ const REPOSITORY_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), 
 const { ICON: iconDataUri } = await import(pathToFileURL(path.join(REPOSITORY_ROOT, "src", "icon.mjs")).href)
 
 const packageManifest = {
-  name: "magpie-mCloud",
+  name: "@baijiu666/magpie-mcloud",
   version: "0.1.4",
   description:
     "magpie provider for 中国移动云盘「灵犀」AI：一条 Basic 令牌即可用，流式对话、深度思考/联网开关、工具调用（提示词约定 + 标准 tool_calls）。",
