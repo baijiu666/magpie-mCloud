@@ -65,6 +65,17 @@ test("同一份内容第二次不再上传（缓存）", async () => {
   assert.equal(fakeUpstream.uploads().length, uploadCountBefore, "缓存命中就不该再打上传接口")
 })
 
+test("不同账号不共用上传缓存", async () => {
+  clearUploadCache()
+  fakeUpstream.setUploadRapid(false)
+  const firstUpload = await uploadToCloud({ authorization: TOKEN, buffer: PNG, mime: "image/png" })
+  const uploadCountBefore = fakeUpstream.uploads().length
+  const otherToken = basicToken({ phone: "13900139000", secret: "upload0002" })
+  const secondUpload = await uploadToCloud({ authorization: otherToken, buffer: PNG, mime: "image/png" })
+  assert.equal(secondUpload.rapid, false, "不同账号必须重新上传")
+  assert.ok(fakeUpstream.uploads().length > uploadCountBefore, "缓存键必须含账号")
+})
+
 test("秒传：只 create，不 PUT 也不 complete", async () => {
   clearUploadCache()
   fakeUpstream.setUploadRapid(true)

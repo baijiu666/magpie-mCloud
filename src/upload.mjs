@@ -18,21 +18,26 @@ export function clearUploadCache() {
   uploadedFileCache.clear()
 }
 
-function rememberUploadedFile(contentHash, uploadRecord) {
+function uploadCacheKeyOf(authorization, contentHash) {
+  const account = crypto.createHash("sha256").update(String(authorization ?? "")).digest("hex").slice(0, 16)
+  return `${account}:${contentHash}`
+}
+
+function rememberUploadedFile(cacheKey, uploadRecord) {
   if (uploadedFileCache.size >= UPLOAD_CACHE_MAX_ENTRIES) {
     const oldestEntry = [...uploadedFileCache.entries()].sort(
       (leftEntry, rightEntry) => leftEntry[1].storedAt - rightEntry[1].storedAt,
     )[0]
     if (oldestEntry) uploadedFileCache.delete(oldestEntry[0])
   }
-  uploadedFileCache.set(contentHash, { ...uploadRecord, storedAt: Date.now() })
+  uploadedFileCache.set(cacheKey, { ...uploadRecord, storedAt: Date.now() })
 }
 
-function recallUploadedFile(contentHash) {
-  const cachedUpload = uploadedFileCache.get(contentHash)
+function recallUploadedFile(cacheKey) {
+  const cachedUpload = uploadedFileCache.get(cacheKey)
   if (!cachedUpload) return null
   if (Date.now() - cachedUpload.storedAt > UPLOAD_CACHE_TTL_MS) {
-    uploadedFileCache.delete(contentHash)
+    uploadedFileCache.delete(cacheKey)
     return null
   }
   return cachedUpload
@@ -58,8 +63,9 @@ export async function uploadToCloud({
   const fileSize = fileBuffer.length
   const contentHash = crypto.createHash("sha256").update(fileBuffer).digest("hex")
   const fileName = name || uploadName(fileBuffer, "")
+  const cacheKey = uploadCacheKeyOf(authorization, contentHash)
 
-  const cachedUpload = recallUploadedFile(contentHash)
+  const cachedUpload = recallUploadedFile(cacheKey)
   if (cachedUpload) return { fileId: cachedUpload.fileId, name: cachedUpload.name, size: fileSize, rapid: true }
 
   const createResponse = await postJson(`${personalBase()}/hcy/file/create`, {
@@ -117,7 +123,7 @@ export async function uploadToCloud({
   }
 
   const uploadResult = { fileId, name: fileName, size: fileSize, rapid: rapidUpload }
-  rememberUploadedFile(contentHash, { fileId, name: fileName })
+  rememberUploadedFile(cacheKey, { fileId, name: fileName })
   return uploadResult
 }
 
