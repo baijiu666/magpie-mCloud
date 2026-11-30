@@ -80,12 +80,6 @@ export async function resolveModelType({ authorization, modelId, fetchImpl = fet
   return matchingModel ? matchingModel.code : ""
 }
 
-export function resetAccountCaches() {
-  userIdCache.clear()
-  configCache.clear()
-  lastModelType.clear()
-}
-
 const accountQueues = new Map()
 
 export function modelSwitchNeeded({ authorization, modelType }) {

@@ -1,16 +1,16 @@
+import { AI_BASE } from "./api.mjs"
+
 const SDK_PACKAGE = "@ai-sdk/openai-compatible"
 
 export const PROVIDER = "mcloud"
 export const PROVIDER_NAME = "移动云盘灵犀"
 
-export const AI_BASE = (process.env.MCLOUD_AI_BASE || "https://ai.yun.139.com").replace(/\/+$/, "")
-
-export const THINK_VARIANTS = Object.freeze({
+const THINK_VARIANTS = Object.freeze({
   low: Object.freeze({ reasoningEffort: "low" }),
   medium: Object.freeze({ reasoningEffort: "medium" }),
   high: Object.freeze({ reasoningEffort: "high" }),
 })
-export const NO_VARIANTS = Object.freeze({})
+const NO_VARIANTS = Object.freeze({})
 
 const FALLBACK_MODELS = [
   { id: "blian_qwen38_max", name: "Qwen3.8-Max" },

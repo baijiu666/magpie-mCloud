@@ -15,7 +15,7 @@ export const CODES = Object.freeze({
   internalError: "internal_error",
 })
 
-export const UPSTREAM = Object.freeze({
+const UPSTREAM = Object.freeze({
   auth: AUTH_CODE,
   model: MODEL_UNAVAILABLE_CODE,
   overLimit: OVER_LIMIT_CODE,

@@ -1,8 +1,6 @@
 export const CLIENT_INFO = "||9|7.18.1|shell|shellVs|visitorId||android 13||||||"
 
-export function aiBase() {
-  return (process.env.MCLOUD_AI_BASE || "https://ai.yun.139.com").replace(/\/+$/, "")
-}
+export const AI_BASE = (process.env.MCLOUD_AI_BASE || "https://ai.yun.139.com").replace(/\/+$/, "")
 
 export function userBase() {
   return (process.env.MCLOUD_USER_BASE || "https://user-njs.yun.139.com").replace(/\/+$/, "")
@@ -116,7 +114,7 @@ export async function postChat({
       ...(attachment ? { attachment } : {}),
     },
   }
-  const httpResponse = await fetchImpl(`${aiBase()}/api/outer/assistant/chat/v2/add`, {
+  const httpResponse = await fetchImpl(`${AI_BASE}/api/outer/assistant/chat/v2/add`, {
     method: "POST",
     headers: requestHeaders({ authorization, version: "v1", accept: "text/event-stream", tid }),
     body: JSON.stringify(requestBody),
@@ -126,7 +124,7 @@ export async function postChat({
 }
 
 export async function getAccountConfig({ authorization, userId, fetchImpl = fetch, signal } = {}) {
-  const configResponse = await postJson(`${aiBase()}/api/outer/assistant/chat/config/get`, {
+  const configResponse = await postJson(`${AI_BASE}/api/outer/assistant/chat/config/get`, {
     authorization,
     body: { userId, sourceChannel: sourceChannel(), versionInfo: { h5Version: h5Version() } },
     version: "v2",
@@ -140,7 +138,7 @@ export async function switchModel({ authorization, userId, modelType, thinking, 
   const requestBody = { userId, sourceChannel: sourceChannel(), modelType }
   if (thinking !== undefined) requestBody.modelThinkingStatus = !!thinking
   if (networkSearch !== undefined) requestBody.networkSearchStatus = !!networkSearch
-  return postJson(`${aiBase()}/api/outer/assistant/chat/config`, {
+  return postJson(`${AI_BASE}/api/outer/assistant/chat/config`, {
     authorization,
     body: requestBody,
     version: "v2",

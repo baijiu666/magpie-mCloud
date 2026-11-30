@@ -2,7 +2,7 @@ import fileSystem from "node:fs"
 import path from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 
-import { CODES, UPSTREAM } from "../src/errors.mjs"
+import { CODES } from "../src/errors.mjs"
 
 const REPOSITORY_ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..")
 const readRepositoryFile = (relativePath) => fileSystem.readFileSync(path.join(REPOSITORY_ROOT, relativePath), "utf8")
@@ -46,7 +46,7 @@ const sourceModuleFiles = fileSystem
 }
 
 {
-  const errorCodeVocabulary = new Set([...Object.values(CODES), ...Object.values(UPSTREAM)])
+  const errorCodeVocabulary = new Set(Object.values(CODES))
   const codeOffences = []
   for (const sourceFilePath of ["index.mjs", ...sourceModuleFiles]) {
     const sourceText = readRepositoryFile(sourceFilePath)
