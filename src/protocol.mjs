@@ -53,7 +53,7 @@ export function parseFrame(payload) {
   }
 }
 
-export function leadCopyText(leadCopyValue) {
+function leadCopyText(leadCopyValue) {
   if (!leadCopyValue) return ""
   if (typeof leadCopyValue === "string") return leadCopyValue
   if (typeof leadCopyValue !== "object") return ""

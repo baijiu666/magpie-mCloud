@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## 0.1.6 — 2026-12-01
+
+- **清理重复与死代码**：`AI_BASE` 只保留 `src/api.mjs` 一处，`models.mjs` 与 `index.mjs` 都从那里导入；删掉 `auth.options` 空数组与只能由测试调用的 `resetAccountCaches`、`clearUploadCache` 导出，以及 `UPSTREAM`、`THINK_VARIANTS`、`NO_VARIANTS`、`leadCopyText` 的多余导出。行为不变。
+
 ## 0.1.5 — 2026-12-01
 
 - **额度窗口按百分比上报**：`used` 改为 0-100 的百分比；绝对已用量放在 `amount`，并补上 `unit: "Token"`。此前 `used` 直接给绝对 token 数，进度条会画错。

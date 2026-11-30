@@ -53,7 +53,7 @@ test("auth：只有浏览器登录、图标、并发上限、没有插件开关"
   assert.equal(hooks.auth.methods[0].type, "oauth")
   assert.ok(typeof oauthMethod.authorize === "function")
 
-  assert.deepEqual(hooks.auth.options, [], "联网搜索固定开、深度思考按模型能力，不再给插件开关")
+  assert.equal(hooks.auth.options, undefined, "联网搜索固定开、深度思考按模型能力，不再给插件开关")
 })
 
 test("浏览器登录：被 MCLOUD_DISABLE_CDP 关掉 → 说明是开关问题，不是没浏览器", async () => {

@@ -6,13 +6,13 @@ import {
   resolveModelType,
   runAccountExclusive,
 } from "./src/account.mjs"
-import { fetchUserId } from "./src/api.mjs"
+import { AI_BASE, fetchUserId } from "./src/api.mjs"
 import { findBrowser, startLoginWindow } from "./src/cdp-login.mjs"
 import { estimateTokens, runTurn } from "./src/chat.mjs"
 import { accountLabel, isExpired, maskPhone, normalizeCredential } from "./src/credential.mjs"
 import { CODES, errorResponse, jsonError, notImplemented, signInRequired } from "./src/errors.mjs"
 import { ICON } from "./src/icon.mjs"
-import { AI_BASE, PROVIDER, PROVIDER_NAME, fallbackModels, fromAccountConfig } from "./src/models.mjs"
+import { PROVIDER, PROVIDER_NAME, fallbackModels, fromAccountConfig } from "./src/models.mjs"
 import { formatTokens, readTokenBenefit } from "./src/usage.mjs"
 import { ATTACH, dataUrlToBuffer, imageUrlOf, uploadName, uploadToCloud } from "./src/upload.mjs"
 
@@ -174,9 +174,7 @@ function attachmentFailure(attachmentError) {
   )
 }
 
-export const LingxiPlugin = async (input = {}) => {
-  const options = []
-
+export const LingxiPlugin = async () => {
   return {
     async config(providerConfig) {
       providerConfig.provider ??= {}
@@ -192,7 +190,6 @@ export const LingxiPlugin = async (input = {}) => {
       provider: PROVIDER,
       icon: ICON,
       maxConcurrency: maximumConcurrency(),
-      options,
 
       methods: [
         {

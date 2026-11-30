@@ -3,8 +3,6 @@ import test, { after } from "node:test"
 
 import { basicToken, frame, startFakeUpstream, stopFrame } from "./helpers/fake-upstream.mjs"
 
-const TOKEN = basicToken({ phone: "13800138000", secret: "upload0001" })
-
 const fakeUpstream = await startFakeUpstream()
 after(() => fakeUpstream.close())
 process.env.MCLOUD_AI_BASE = fakeUpstream.url
@@ -12,7 +10,7 @@ process.env.MCLOUD_USER_BASE = fakeUpstream.url
 process.env.MCLOUD_BENEFIT_BASE = fakeUpstream.url
 process.env.MCLOUD_PERSONAL_BASE = fakeUpstream.url
 
-const { uploadToCloud, uploadName, dataUrlToBuffer, clearUploadCache } = await import("../src/upload.mjs")
+const { uploadToCloud, uploadName, dataUrlToBuffer } = await import("../src/upload.mjs")
 const { LingxiPlugin } = await import("../index.mjs")
 
 const PNG = Buffer.from(
@@ -36,9 +34,9 @@ test("data: URL 拆得对", () => {
 })
 
 test("三步上传：create → PUT → complete，拿到 fileId", async () => {
-  clearUploadCache()
+  const threeStepToken = basicToken({ secret: "uploadThreeStep" })
   fakeUpstream.setUploadRapid(false)
-  const uploadResult = await uploadToCloud({ authorization: TOKEN, buffer: PNG, mime: "image/png" })
+  const uploadResult = await uploadToCloud({ authorization: threeStepToken, buffer: PNG, mime: "image/png" })
   assert.equal(uploadResult.fileId, "f-test-1")
   assert.equal(uploadResult.rapid, false)
 
@@ -56,38 +54,38 @@ test("三步上传：create → PUT → complete，拿到 fileId", async () => {
 })
 
 test("同一份内容第二次不再上传（缓存）", async () => {
-  clearUploadCache()
+  const repeatedUploadToken = basicToken({ secret: "uploadRepeated" })
   fakeUpstream.setUploadRapid(false)
-  await uploadToCloud({ authorization: TOKEN, buffer: PNG, mime: "image/png" })
+  await uploadToCloud({ authorization: repeatedUploadToken, buffer: PNG, mime: "image/png" })
   const uploadCountBefore = fakeUpstream.uploads().length
-  const secondUpload = await uploadToCloud({ authorization: TOKEN, buffer: PNG, mime: "image/png" })
+  const secondUpload = await uploadToCloud({ authorization: repeatedUploadToken, buffer: PNG, mime: "image/png" })
   assert.equal(secondUpload.rapid, true)
   assert.equal(fakeUpstream.uploads().length, uploadCountBefore, "缓存命中就不该再打上传接口")
 })
 
 test("不同账号不共用上传缓存", async () => {
-  clearUploadCache()
+  const firstAccountToken = basicToken({ secret: "uploadFirstAccount" })
   fakeUpstream.setUploadRapid(false)
-  const firstUpload = await uploadToCloud({ authorization: TOKEN, buffer: PNG, mime: "image/png" })
+  await uploadToCloud({ authorization: firstAccountToken, buffer: PNG, mime: "image/png" })
   const uploadCountBefore = fakeUpstream.uploads().length
-  const otherToken = basicToken({ phone: "13900139000", secret: "upload0002" })
-  const secondUpload = await uploadToCloud({ authorization: otherToken, buffer: PNG, mime: "image/png" })
+  const secondAccountToken = basicToken({ phone: "13900139000", secret: "uploadSecondAccount" })
+  const secondUpload = await uploadToCloud({ authorization: secondAccountToken, buffer: PNG, mime: "image/png" })
   assert.equal(secondUpload.rapid, false, "不同账号必须重新上传")
   assert.ok(fakeUpstream.uploads().length > uploadCountBefore, "缓存键必须含账号")
 })
 
 test("秒传：只 create，不 PUT 也不 complete", async () => {
-  clearUploadCache()
+  const rapidUploadToken = basicToken({ secret: "uploadRapid" })
   fakeUpstream.setUploadRapid(true)
   const uploadCountBefore = fakeUpstream.uploads().length
-  const uploadResult = await uploadToCloud({ authorization: TOKEN, buffer: Buffer.from("秒传内容"), mime: "text/plain" })
+  const uploadResult = await uploadToCloud({ authorization: rapidUploadToken, buffer: Buffer.from("秒传内容"), mime: "text/plain" })
   assert.equal(uploadResult.rapid, true)
   const callDescriptions = fakeUpstream.uploads().slice(uploadCountBefore).map((requestRecord) => `${requestRecord.method} ${requestRecord.path}`)
   assert.deepEqual(callDescriptions, ["POST /hcy/file/create"])
 })
 
 test("端到端：图片消息 → 上传 → 对话请求里挂 attachmentTypeList:[3]", async () => {
-  clearUploadCache()
+  const imageMessageToken = basicToken({ secret: "uploadImageMessage" })
   fakeUpstream.setUploadRapid(false)
   fakeUpstream.setChatHandler((_requestBody, _requestObject, responseObject) => {
     responseObject.writeHead(200, { "content-type": "text/event-stream" })
@@ -95,7 +93,7 @@ test("端到端：图片消息 → 上传 → 对话请求里挂 attachmentTypeL
     responseObject.end()
   })
   const hooks = await LingxiPlugin({})
-  const loader = await hooks.auth.loader(async () => ({ type: "api", key: TOKEN }))
+  const loader = await hooks.auth.loader(async () => ({ type: "api", key: imageMessageToken }))
   const responseObject = await loader.fetch(`${loader.baseURL}/chat/completions`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -125,7 +123,6 @@ test("端到端：图片消息 → 上传 → 对话请求里挂 attachmentTypeL
 })
 
 test("附件上传失败：明确报错，不发对话请求，也不静默丢文件", async () => {
-  clearUploadCache()
   fakeUpstream.setUploadDown(true)
   try {
     fakeUpstream.setChatHandler((_requestBody, _requestObject, responseObject) => {
@@ -164,7 +161,6 @@ test("附件上传失败：明确报错，不发对话请求，也不静默丢�
 })
 
 test("端到端：文档分片 → attachmentTypeList:[5]", async () => {
-  clearUploadCache()
   fakeUpstream.setUploadRapid(false)
   fakeUpstream.setChatHandler((_requestBody, _requestObject, responseObject) => {
     responseObject.writeHead(200, { "content-type": "text/event-stream" })
@@ -201,7 +197,6 @@ test("端到端：文档分片 → attachmentTypeList:[5]", async () => {
 })
 
 test("历史里的图片不重传：只有最后一条用户消息的附件会上传", async () => {
-  clearUploadCache()
   fakeUpstream.setUploadRapid(false)
   fakeUpstream.setChatHandler((_requestBody, _requestObject, responseObject) => {
     responseObject.writeHead(200, { "content-type": "text/event-stream" })

@@ -14,10 +14,6 @@ const uploadedFileCache = new Map()
 const UPLOAD_CACHE_TTL_MS = 6 * 60 * 60 * 1000
 const UPLOAD_CACHE_MAX_ENTRIES = 200
 
-export function clearUploadCache() {
-  uploadedFileCache.clear()
-}
-
 function uploadCacheKeyOf(authorization, contentHash) {
   const account = crypto.createHash("sha256").update(String(authorization ?? "")).digest("hex").slice(0, 16)
   return `${account}:${contentHash}`
