@@ -156,7 +156,7 @@ export const LingxiPlugin = async (input = {}) => {
   const options = []
 
   return {
-    config(providerConfig) {
+    async config(providerConfig) {
       providerConfig.provider ??= {}
       providerConfig.provider[PROVIDER] ??= {
         name: PROVIDER_NAME,
@@ -562,4 +562,4 @@ export const LingxiPlugin = async (input = {}) => {
   }
 }
 
-export const internalHelpers = { rawOf: readRawCredential, credentialOf }
+export const _internal = { rawOf: readRawCredential, credentialOf }
