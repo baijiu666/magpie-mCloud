@@ -522,10 +522,13 @@ export const LingxiPlugin = async (input = {}) => {
           const userId = await ensureUserId({ authorization: activeCredential.authorization })
           const tokenBenefit = await readTokenBenefit({ authorization: activeCredential.authorization, userId })
           if (tokenBenefit.granted > 0) {
+            const usedPercent = Math.round((tokenBenefit.used / tokenBenefit.granted) * 10000) / 100
             tokenWindow = {
               name: "Token",
-              used: tokenBenefit.used,
+              used: usedPercent,
+              amount: tokenBenefit.used,
               limit: tokenBenefit.granted,
+              unit: "Token",
               display: `剩余 ${formatTokens(tokenBenefit.balance)}`,
             }
           }
