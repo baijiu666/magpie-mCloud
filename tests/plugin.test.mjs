@@ -28,8 +28,8 @@ function loaderFor(token = TOKEN, opts = {}) {
 test("config：provider 注册正确，未登录也有模型", () => {
   const cfg = {}
   hooks.config(cfg)
-  const providerDeclaration = cfg.provider.yun139
-  assert.ok(providerDeclaration, "provider id 必须是 yun139")
+  const providerDeclaration = cfg.provider.mcloud
+  assert.ok(providerDeclaration, "provider id 必须是 mcloud")
   assert.equal(providerDeclaration.name, "移动云盘灵犀")
   assert.equal(providerDeclaration.npm, "@ai-sdk/openai-compatible")
   const modelIds = Object.keys(providerDeclaration.models)
@@ -42,7 +42,7 @@ test("config：provider 注册正确，未登录也有模型", () => {
 })
 
 test("auth：只有浏览器登录、图标、并发上限、没有插件开关", () => {
-  assert.equal(hooks.auth.provider, "yun139")
+  assert.equal(hooks.auth.provider, "mcloud")
   assert.match(hooks.auth.icon, /^data:image\//)
   assert.equal(hooks.auth.maxConcurrency, 4, "实测 1-6 并发都正常，默认取 4")
   assert.equal(hooks.auth.refresh, undefined, "没有续期通路就不要给钩子")
