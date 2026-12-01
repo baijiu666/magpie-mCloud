@@ -25,6 +25,7 @@ const FALLBACK_MODELS = [
   { id: "vlm_huoshan_2_0_lite_thinking_vision", name: "豆包-2.0-Lite" },
   { id: "vlm_huoshan_2_0_mini_thinking_vision", name: "豆包-2.0-Mini" },
   { id: "moma_glm_5_2", name: "GLM-5.2" },
+  { id: "moma_kimi_k3_1_pro", name: "Kimi-K3.1-Pro" },
   { id: "jiutian", name: "九天大模型" },
 ]
 

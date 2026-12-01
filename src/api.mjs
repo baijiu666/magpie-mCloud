@@ -124,6 +124,14 @@ export async function postChat({
 }
 
 export async function getAccountConfig({ authorization, userId, fetchImpl = fetch, signal } = {}) {
+  const agentConfigResponse = await postJson(`${AI_BASE}/api/adapter/assistant/agent/config/get`, {
+    authorization,
+    body: { userId, sourceChannel: sourceChannel(), agentId: "lingxi" },
+    version: "v1",
+    fetchImpl,
+    signal,
+  }).catch(() => null)
+  if (agentConfigResponse?.data) return agentConfigResponse.data
   const configResponse = await postJson(`${AI_BASE}/api/outer/assistant/chat/config/get`, {
     authorization,
     body: { userId, sourceChannel: sourceChannel(), versionInfo: { h5Version: h5Version() } },
@@ -135,6 +143,18 @@ export async function getAccountConfig({ authorization, userId, fetchImpl = fetc
 }
 
 export async function switchModel({ authorization, userId, modelType, thinking, networkSearch, fetchImpl = fetch, signal } = {}) {
+  const agentRequestBody = { userId, sourceChannel: sourceChannel(), agentId: "lingxi", agentModelCode: modelType }
+  if (thinking !== undefined) agentRequestBody.modelThinkingStatus = !!thinking
+  if (networkSearch !== undefined) agentRequestBody.networkSearchStatus = !!networkSearch
+  try {
+    return await postJson(`${AI_BASE}/api/adapter/assistant/agent/config/set`, {
+      authorization,
+      body: agentRequestBody,
+      version: "v1",
+      fetchImpl,
+      signal,
+    })
+  } catch {}
   const requestBody = { userId, sourceChannel: sourceChannel(), modelType }
   if (thinking !== undefined) requestBody.modelThinkingStatus = !!thinking
   if (networkSearch !== undefined) requestBody.networkSearchStatus = !!networkSearch

@@ -56,7 +56,7 @@ export async function accountModels({ authorization, fetchImpl = fetch, signal }
   const rawModelList = Array.isArray(accountConfig?.modelList) ? accountConfig.modelList : []
   const models = rawModelList
     .map((modelItem) => ({
-      code: String(modelItem.modelType || modelItem.code || "").trim(),
+      code: String(modelItem.modelCode || modelItem.modelType || modelItem.code || "").trim(),
       name: String(modelItem.description || modelItem.name || "").trim(),
       thinking: modelItem.enableSetThinking !== false,
       search: modelItem.enableNetworkSearch !== false,
