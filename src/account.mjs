@@ -54,19 +54,38 @@ export async function accountModels({ authorization, fetchImpl = fetch, signal }
   const userId = await ensureUserId({ authorization, fetchImpl, signal })
   const accountConfig = await getAccountConfig({ authorization, userId, fetchImpl, signal })
   const rawModelList = Array.isArray(accountConfig?.modelList) ? accountConfig.modelList : []
-  const models = rawModelList
+  const chatModels = rawModelList
     .map((modelItem) => ({
       code: String(modelItem.modelCode || modelItem.modelType || modelItem.code || "").trim(),
       name: String(modelItem.description || modelItem.name || "").trim(),
+      kind: "chat",
       thinking: modelItem.enableSetThinking !== false,
       search: modelItem.enableNetworkSearch !== false,
       current: modelItem.defaultMode === 1,
     }))
     .filter((modelItem) => modelItem.code)
+  const imageModels = (Array.isArray(accountConfig?.imageModelInfoList) ? accountConfig.imageModelInfoList : [])
+    .map((modelItem) => ({
+      code: String(modelItem.modelCode || "").trim(),
+      name: String(modelItem.modelName || modelItem.modelCode || "").trim(),
+      kind: "image",
+    }))
+    .filter((modelItem) => modelItem.code)
+  const videoModels = (Array.isArray(accountConfig?.videoModelInfoList) ? accountConfig.videoModelInfoList : [])
+    .map((modelItem) => ({
+      code: String(modelItem.modelCode || "").trim(),
+      name: String(modelItem.modelName || modelItem.modelCode || "").trim(),
+      kind: "video",
+    }))
+    .filter((modelItem) => modelItem.code)
+  if (!videoModels.some((modelItem) => modelItem.code === "happyhorse-1.1-r2v")) {
+    videoModels.push({ code: "happyhorse-1.1-r2v", name: "HappyHorse1.1 (r2v)", kind: "video" })
+  }
+  const models = [...chatModels, ...imageModels, ...videoModels]
 
-  if (!models.length) throw new UpstreamError("账号没有可用模型", { status: 502 })
+  if (!chatModels.length) throw new UpstreamError("账号没有可用模型", { status: 502 })
 
-  const currentModel = models.find((modelItem) => modelItem.current)
+  const currentModel = chatModels.find((modelItem) => modelItem.current)
   if (currentModel) storeCacheRecord(lastModelType, cacheKey, currentModel.code)
 
   storeCacheRecord(configCache, cacheKey, models)
@@ -76,7 +95,7 @@ export async function accountModels({ authorization, fetchImpl = fetch, signal }
 export async function resolveModelType({ authorization, modelId, fetchImpl = fetch, signal } = {}) {
   if (!modelId) return ""
   const models = await accountModels({ authorization, fetchImpl, signal })
-  const matchingModel = models.find((modelItem) => modelItem.code === modelId) || models.find((modelItem) => modelItem.name === modelId)
+  const matchingModel = models.find((modelItem) => modelItem.kind === "chat" && (modelItem.code === modelId || modelItem.name === modelId))
   return matchingModel ? matchingModel.code : ""
 }
 

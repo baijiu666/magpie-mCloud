@@ -117,24 +117,27 @@ export async function startFakeUpstream(opts = {}) {
       responseObject.writeHead(200, { "content-type": "application/json" })
       return responseObject.end(JSON.stringify({ success: true, data: { userDomainId: "u-test-1" } }))
     }
-    if (path === "/api/outer/assistant/chat/config/get") {
+    if (path === "/api/adapter/assistant/agent/config/get") {
       if (configGetDown) {
         responseObject.writeHead(500, { "content-type": "application/json" })
-        return responseObject.end(JSON.stringify({ success: false, message: "config/get 暂时挂了" }))
+        return responseObject.end(JSON.stringify({ success: false, message: "agent config/get 暂时挂了" }))
       }
       responseObject.writeHead(200, { "content-type": "application/json" })
       return responseObject.end(
         JSON.stringify({
           success: true,
           data: {
-            modelList: (opts.models || (() => DEFAULT_MODELS))(),
+            modelList: (opts.models || (() => DEFAULT_MODELS))().map((modelItem) => ({
+              ...modelItem,
+              modelCode: modelItem.modelCode || modelItem.modelType,
+            })),
             modelThinkingStatus: true,
             networkSearchStatus: false,
           },
         }),
       )
     }
-    if (path === "/api/outer/assistant/chat/config") {
+    if (path === "/api/adapter/assistant/agent/config/set") {
       responseObject.writeHead(200, { "content-type": "application/json" })
       return responseObject.end(JSON.stringify({ success: true, data: {} }))
     }

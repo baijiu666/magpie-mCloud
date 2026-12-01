@@ -1,6 +1,6 @@
 {
   "name": "@baijiu666/magpie-mcloud",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "description": "magpie provider for 中国移动云盘「灵犀」AI：一条 Basic 令牌即可用，流式对话、深度思考/联网开关、工具调用（提示词约定 + 标准 tool_calls）。",
   "type": "module",
   "main": "./index.mjs",
@@ -33,7 +33,7 @@
   "magpie": {
     "name": "移动云盘灵犀",
     "icon": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0Ij4KICA8ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImciIHgxPSIwIiB5MT0iMCIgeDI9IjEiIHkyPSIxIj4KICAgIDxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzJmNmJmZiIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzE2YjZmZiIvPgogIDwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPgogIDxyZWN0IHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgcng9IjE0IiBmaWxsPSJ1cmwoI2cpIi8+CiAgPHBhdGggZD0iTTIwIDQyYTkgOSAwIDAgMS0xLTE3LjkgMTIuNCAxMi40IDAgMCAxIDIzLjMgMy4yQTcuOCA3LjggMCAwIDEgNDEuNSA0MnoiCiAgICAgICAgZmlsbD0iI2ZmZiIgZmlsbC1vcGFjaXR5PSIwLjk1Ii8+CiAgPHBhdGggZD0iTTQxIDI2LjVsMS44IDQuNCA0LjQgMS44LTQuNCAxLjhMNDEgMzlsLTEuOC00LjUtNC40LTEuOCA0LjQtMS44eiIgZmlsbD0iIzJmNmJmZiIvPgogIDxjaXJjbGUgY3g9IjI0IiBjeT0iMzMuNSIgcj0iMiIgZmlsbD0iIzJmNmJmZiIgZmlsbC1vcGFjaXR5PSIwLjciLz4KICA8Y2lyY2xlIGN4PSIzMCIgY3k9IjMzLjUiIHI9IjIiIGZpbGw9IiMyZjZiZmYiIGZpbGwtb3BhY2l0eT0iMC40Ii8+Cjwvc3ZnPg==",
-    "maxConcurrency": 4
+    "maxConcurrency": 20
   },
   "scripts": {
     "test": "node --test",

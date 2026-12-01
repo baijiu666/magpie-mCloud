@@ -27,26 +27,33 @@ const FALLBACK_MODELS = [
   { id: "moma_glm_5_2", name: "GLM-5.2" },
   { id: "moma_kimi_k3_1_pro", name: "Kimi-K3.1-Pro" },
   { id: "jiutian", name: "九天大模型" },
+  { id: "Seedream-5.0-flash", name: "Seedream-5.0-flash", kind: "image" },
+  { id: "Wan2.7-Image", name: "Wan2.7-Image", kind: "image" },
+  { id: "Seedance-2.0", name: "Seedance2.0", kind: "video" },
+  { id: "happyhorse-1.1", name: "HappyHorse1.1", kind: "video" },
+  { id: "happyhorse-1.1-r2v", name: "HappyHorse1.1 (r2v)", kind: "video" },
+  { id: "wan3.0-video", name: "wan3.0-video", kind: "video" },
 ]
 
-export function modelEntry({ id, name, apiId, supportsThinking = true }) {
+export function modelEntry({ id, name, apiId, supportsThinking = true, kind = "chat" }) {
+  const isChat = kind === "chat"
   return {
     id,
     name: name || id,
     apiId: apiId || id,
     api: { id: apiId || id, url: AI_BASE, npm: SDK_PACKAGE },
     status: "active",
-    variants: supportsThinking ? THINK_VARIANTS : NO_VARIANTS,
+    variants: isChat && supportsThinking ? THINK_VARIANTS : NO_VARIANTS,
     cost: { input: 0, output: 0, cache: { read: 0, write: 0 } },
     limit: { context: 0, output: 0 },
-    modalities: { input: ["text", "image"], output: ["text"] },
+    modalities: isChat ? { input: ["text", "image"], output: ["text"] } : { input: ["text"], output: [kind] },
     capabilities: {
-      temperature: true,
-      reasoning: supportsThinking,
-      toolcall: true,
-      attachment: true,
-      input: { text: true, image: true, audio: false, video: false, pdf: true },
-      output: { text: true },
+      temperature: isChat,
+      reasoning: isChat && supportsThinking,
+      toolcall: isChat,
+      attachment: isChat,
+      input: { text: true, image: isChat, audio: false, video: false, pdf: isChat },
+      output: { text: isChat, image: kind === "image", video: kind === "video" },
     },
   }
 }
@@ -67,6 +74,7 @@ export function fromAccountConfig(accountConfig) {
       name: modelItem.name || modelCode,
       apiId: modelItem.code,
       supportsThinking: modelItem.thinking !== false,
+      kind: modelItem.kind || "chat",
     })
   }
   return catalog

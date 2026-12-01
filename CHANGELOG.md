@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 0.1.13 — 2026-12-01
+
+- **去掉旧接口兜底**：模型列表与切换只走新版 `/api/adapter/assistant/agent/*`，不再回退 `/api/outer/assistant/chat/config*`。
+- **默认并发改为 20**：实测 20 并发全部 200，`maxConcurrency` 默认与上限都改为 20。
+- **图片/视频模型可见**：模型列表加入 2 个图片模型与 4 个视频模型（含旧配置才有的 `happyhorse-1.1-r2v`）；图片模型输出 `image`，视频模型输出 `video`。
+- **新增 `/v1/images/generations`**：用 command `002` 生成图片并返回图片 URL；聊天接口收到图片/视频模型时明确提示不要走 `/chat/completions`。
+
 ## 0.1.12 — 2026-12-01
 
 - **改用新版 Agent 配置接口**：模型列表从旧接口的 13 个增加到 14 个，补上 `moma_kimi_k3_1_pro`（Kimi-K3.1-Pro）；模型切换改走 `/api/adapter/assistant/agent/config/set`，Kimi 实测可对话。

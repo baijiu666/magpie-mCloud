@@ -9,6 +9,7 @@ import {
 import { AI_BASE, fetchUserId } from "./src/api.mjs"
 import { findBrowser, LOGIN_PAGE, startLoginWindow } from "./src/cdp-login.mjs"
 import { estimateTokens, runTurn } from "./src/chat.mjs"
+import { generateImages } from "./src/images.mjs"
 import { accountLabel, isExpired, maskPhone, normalizeCredential } from "./src/credential.mjs"
 import { CODES, errorResponse, jsonError, notImplemented, signInRequired } from "./src/errors.mjs"
 import { ICON } from "./src/icon.mjs"
@@ -36,8 +37,8 @@ const BROWSER_DISABLED_TEXT = "浏览器登录被环境变量 MCLOUD_DISABLE_CDP
 
 const MAX_ATTACHMENTS = 8
 
-const DEFAULT_MAX_CONCURRENCY = 4
-const HIGHEST_MAX_CONCURRENCY = 8
+const DEFAULT_MAX_CONCURRENCY = 20
+const HIGHEST_MAX_CONCURRENCY = 20
 
 function maximumConcurrency() {
   const configuredValue = Number(process.env.MCLOUD_MAX_CONCURRENCY)
@@ -281,6 +282,41 @@ export const LingxiPlugin = async () => {
               }
             }
 
+            if (/\/images\/generations$/.test(pathname)) {
+              if (init?.method && String(init.method).toUpperCase() !== "POST") {
+                return jsonError(405, "图片生成只支持 POST", CODES.invalidRequest)
+              }
+              let imageBodyText = init?.body
+              if (imageBodyText == null && reqInput instanceof Request) imageBodyText = await reqInput.text()
+              if (imageBodyText instanceof Uint8Array) imageBodyText = new TextDecoder().decode(imageBodyText)
+              let imageBody = {}
+              try {
+                imageBody = typeof imageBodyText === "string" && imageBodyText.trim() ? JSON.parse(imageBodyText) : {}
+              } catch {
+                return jsonError(400, "请求体不是合法 JSON", CODES.invalidRequest)
+              }
+              const prompt = String(imageBody.prompt || "").trim()
+              if (!prompt) return jsonError(400, "images/generations 需要非空的 prompt", CODES.invalidRequest)
+              try {
+                const userId = await ensureUserId({ authorization: credential.authorization })
+                const generated = await generateImages({
+                  authorization: credential.authorization,
+                  userId,
+                  prompt,
+                  sessionId: String(imageBody.session_id || ""),
+                })
+                return Response.json({
+                  created: generated.created,
+                  data: generated.data.map((imageItem) => ({
+                    url: imageItem.url,
+                    revised_prompt: prompt,
+                  })),
+                })
+              } catch (errorObject) {
+                return errorResponse(errorObject)
+              }
+            }
+
             if (!/\/chat\/completions$/.test(pathname)) return notImplemented(pathname || url)
 
             let bodyText = init?.body
@@ -320,6 +356,19 @@ export const LingxiPlugin = async () => {
               }
             } catch (errorObject) {
               return errorResponse(errorObject)
+            }
+
+            if (modelId && !resolvedModelType) {
+              const accountCatalog = await accountModels({ authorization: credential.authorization }).catch(() => [])
+              const mediaModel = accountCatalog.find((modelItem) => modelItem.code === modelId || modelItem.name === modelId)
+              if (mediaModel && mediaModel.kind !== "chat") {
+                const mediaName = mediaModel.kind === "image" ? "图片" : "视频"
+                return jsonError(
+                  400,
+                  `${modelId} 是${mediaName}生成模型，不走 /chat/completions；请使用对应的${mediaName}生成入口`,
+                  CODES.invalidRequest,
+                )
+              }
             }
 
             let attachment = null

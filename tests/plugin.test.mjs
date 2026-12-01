@@ -44,7 +44,7 @@ test("config：provider 注册正确，未登录也有模型", () => {
 test("auth：只有浏览器登录、图标、并发上限、没有插件开关", () => {
   assert.equal(hooks.auth.provider, "mcloud")
   assert.match(hooks.auth.icon, /^data:image\//)
-  assert.equal(hooks.auth.maxConcurrency, 4, "实测 1-6 并发都正常，默认取 4")
+  assert.equal(hooks.auth.maxConcurrency, 20, "实测 20 并发都正常，默认取 20")
   assert.equal(hooks.auth.refresh, undefined, "没有续期通路就不要给钩子")
 
   const oauthMethod = hooks.auth.methods.find((methodEntry) => methodEntry.type === "oauth")
@@ -203,9 +203,9 @@ test("端到端：模型切换走账号级接口，请求体里没有 model 字�
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ model: "blian_qwen38_max", stream: false, messages: [{ role: "user", content: "hi" }] }),
   })
-  const modelSwitches = fakeUpstream.requests.filter((requestRecord) => requestRecord.path === "/api/outer/assistant/chat/config")
+  const modelSwitches = fakeUpstream.requests.filter((requestRecord) => requestRecord.path === "/api/adapter/assistant/agent/config/set")
   assert.ok(modelSwitches.length >= 1, "应该调用过切模型接口")
-  assert.equal(modelSwitches.at(-1).body.modelType, "blian_qwen38_max")
+  assert.equal(modelSwitches.at(-1).body.agentModelCode, "blian_qwen38_max")
   const chatRequest = fakeUpstream.chats().at(-1)
   assert.equal("model" in chatRequest.body.dialogueInput, false, "对话请求体里不该有模型字段")
   assert.equal(chatRequest.body.dialogueInput.enableForceNetworkSearch, true, "联网搜索固定开")
