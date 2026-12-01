@@ -3,6 +3,7 @@ import path from "node:path"
 import test from "node:test"
 
 import {
+  browserCandidatePaths,
   credentialCandidatesFromPageProbe,
   environmentRecordFromBlock,
   findBrowser,
@@ -68,6 +69,50 @@ test("找浏览器：macOS 从 PATH 找 chromium", () => {
     },
   )
   assert.equal(foundBrowser, path.join("/opt/homebrew/bin", "chromium"))
+})
+
+test("找浏览器：Windows 查安装目录里的 Chrome 和 Edge", () => {
+  const candidatePaths = browserCandidatePaths({
+    platformName: "win32",
+    env: {
+      ProgramFiles: "C:\\Program Files",
+      "ProgramFiles(x86)": "C:\\Program Files (x86)",
+      LOCALAPPDATA: "C:\\Users\\user\\AppData\\Local",
+      Path: "",
+    },
+    homeDirectory: "C:\\Users\\user",
+  }).map((candidatePath) => candidatePath.replaceAll("\\", "/"))
+  assert.ok(candidatePaths.some((candidatePath) => candidatePath.endsWith("Google/Chrome/Application/chrome.exe")))
+  assert.ok(candidatePaths.some((candidatePath) => candidatePath.endsWith("Microsoft/Edge/Application/msedge.exe")))
+})
+
+test("找浏览器：macOS 查系统和用户 Applications", () => {
+  const candidatePaths = browserCandidatePaths({
+    platformName: "darwin",
+    env: {},
+    homeDirectory: "/Users/user",
+  })
+  assert.ok(candidatePaths.includes("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"))
+  assert.ok(candidatePaths.includes("/Applications/Chromium.app/Contents/MacOS/Chromium"))
+  assert.ok(
+    candidatePaths.includes(
+      path.join("/Users/user", "Applications", "Google Chrome.app", "Contents", "MacOS", "Google Chrome"),
+    ),
+  )
+})
+
+test("找浏览器：Linux 查系统和用户 Flatpak", () => {
+  const candidatePaths = browserCandidatePaths({
+    platformName: "linux",
+    env: {},
+    homeDirectory: "/home/user",
+  })
+  assert.ok(candidatePaths.includes("/var/lib/flatpak/exports/bin/com.google.Chrome"))
+  assert.ok(
+    candidatePaths.includes(
+      path.join("/home/user", ".local", "share", "flatpak", "exports", "bin", "com.google.Chrome"),
+    ),
+  )
 })
 
 test("找浏览器：MCLOUD_BROWSER_EXE 指向不存在的路径就当没有", () => {

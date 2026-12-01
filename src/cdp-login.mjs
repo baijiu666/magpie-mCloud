@@ -58,12 +58,32 @@ const LINUX_BROWSER_PATHS = [
   "/usr/bin/chromium",
   "/usr/bin/chromium-browser",
   "/snap/bin/chromium",
+  "/var/lib/flatpak/exports/bin/com.google.Chrome",
+  "/var/lib/flatpak/exports/bin/com.microsoft.Edge",
+  "/var/lib/flatpak/exports/bin/org.chromium.Chromium",
 ]
 
-const DARWIN_BROWSER_PATHS = [
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+const DARWIN_BROWSER_BUNDLES = [
+  ["Google Chrome", "Google Chrome"],
+  ["Google Chrome Canary", "Google Chrome Canary"],
+  ["Microsoft Edge", "Microsoft Edge"],
+  ["Chromium", "Chromium"],
 ]
+
+function darwinBrowserPaths(homeDirectory) {
+  return DARWIN_BROWSER_BUNDLES.flatMap(([bundleName, executableName]) => [
+    `/Applications/${bundleName}.app/Contents/MacOS/${executableName}`,
+    path.join(homeDirectory, "Applications", `${bundleName}.app`, "Contents", "MacOS", executableName),
+  ])
+}
+
+function linuxFlatpakUserPaths(homeDirectory) {
+  return [
+    "com.google.Chrome",
+    "com.microsoft.Edge",
+    "org.chromium.Chromium",
+  ].map((applicationId) => path.join(homeDirectory, ".local", "share", "flatpak", "exports", "bin", applicationId))
+}
 
 function windowsBrowserPaths(env, homeDirectory) {
   const programFiles = env.ProgramFiles || "C:\\Program Files"
@@ -81,8 +101,16 @@ function windowsBrowserPaths(env, homeDirectory) {
 
 function pathBrowserNames(platformName) {
   if (platformName === "win32") return ["chrome.exe", "msedge.exe"]
-  if (platformName === "darwin") return ["chromium"]
-  return ["google-chrome", "google-chrome-stable", "microsoft-edge", "microsoft-edge-stable", "chromium", "chromium-browser"]
+  return [
+    "google-chrome",
+    "google-chrome-stable",
+    "microsoft-edge",
+    "microsoft-edge-stable",
+    "chromium",
+    "chromium-browser",
+    "chrome",
+    "msedge",
+  ]
 }
 
 export function isUsableBrowserPath(candidatePath) {
@@ -100,12 +128,8 @@ export function browserCandidatePaths({ platformName, env, homeDirectory }) {
     platformName === "win32"
       ? windowsBrowserPaths(env, homeDirectory)
       : platformName === "darwin"
-        ? [
-            ...DARWIN_BROWSER_PATHS,
-            path.join(homeDirectory, "Applications", "Google Chrome.app", "Contents", "MacOS", "Google Chrome"),
-            path.join(homeDirectory, "Applications", "Microsoft Edge.app", "Contents", "MacOS", "Microsoft Edge"),
-          ]
-        : LINUX_BROWSER_PATHS
+        ? darwinBrowserPaths(homeDirectory)
+        : [...LINUX_BROWSER_PATHS, ...linuxFlatpakUserPaths(homeDirectory)]
   const pathValue = platformName === "win32" ? env.Path || env.PATH || "" : env.PATH || ""
   const pathSeparator = platformName === "win32" ? ";" : ":"
   const pathNames = pathBrowserNames(platformName)

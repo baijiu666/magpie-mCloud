@@ -1,8 +1,12 @@
 # CHANGELOG
 
+## 0.1.9 — 2026-12-01
+
+- **补齐跨平台浏览器查找**：macOS 增加 Chrome、Chrome Canary、Edge、Chromium 的 `/Applications` 与 `~/Applications` 路径；Linux 增加 Flatpak 的系统与用户路径；macOS/Linux 的 `PATH` 查找增加 `google-chrome-stable`、`microsoft-edge-stable`、`chrome`、`msedge`。Windows、macOS、Linux 均可用 `MCLOUD_BROWSER_EXE` 覆盖。
+
 ## 0.1.8 — 2026-12-01
 
-- **登录态改为从所有页面读取**：不再固定第一个 139 页面。每次轮询扫描全部 page target，并读取 `localStorage`、`sessionStorage`、Vuex auth 与浏览器 cookie。扫码、账号密码、短信验证码或新标签页登录，只要登录成功就能取到状态。
+- **登录态改为从所有页面读取**：不再固定第一个 139 页面。每次轮询扫描全部 page target，并读取 `localStorage`、`sessionStorage`、Vuex auth 与浏览器 cookie。任意登录方式只要成功，就能取到状态。
 
 ## 0.1.7 — 2026-12-01
 
