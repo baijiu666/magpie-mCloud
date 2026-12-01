@@ -18,17 +18,20 @@ const READ_PAGE_AUTH_SCRIPT = `(() => {
     const authState = window.MCloudVM && window.MCloudVM.$store && window.MCloudVM.$store.state && window.MCloudVM.$store.state.auth
     if (authState) collectedState.auth = {
       token: authState.token || "", authToken: authState.authToken || "",
-      accountPhone: authState.accountPhone || "", account: authState.account || "",
+      accountPhone: authState.accountPhone || authState.phone || authState.mobile || "",
+      account: authState.account || authState.userAccount || "",
       userDomainId: authState.userDomainId || ""
     }
   } catch (readError) {}
-  try {
-    for (let storageIndex = 0; storageIndex < localStorage.length; storageIndex++) {
-      const storageKeyName = localStorage.key(storageIndex)
-      const storageValue = localStorage.getItem(storageKeyName) || ""
-      if (storageValue && storageValue.length < 8000) collectedState.ls.push([storageKeyName, storageValue])
-    }
-  } catch (readError) {}
+  for (const storage of [localStorage, sessionStorage]) {
+    try {
+      for (let storageIndex = 0; storageIndex < storage.length; storageIndex++) {
+        const storageKeyName = storage.key(storageIndex)
+        const storageValue = storage.getItem(storageKeyName) || ""
+        if (storageValue && storageValue.length < 8000) collectedState.ls.push([storageKeyName, storageValue])
+      }
+    } catch (readError) {}
+  }
   try { collectedState.cookie = document.cookie || "" } catch (readError) {}
   return JSON.stringify(collectedState)
 })()`
@@ -249,7 +252,8 @@ export function credentialCandidatesFromPageProbe(raw) {
   const authState = probeState.auth
   if (authState && typeof authState === "object") {
     const authTokenValue = authState.token || authState.authToken
-    const authPhoneValue = authState.accountPhone || authState.account
+    const authPhoneValue =
+      authState.accountPhone || authState.account || authState.phone || authState.mobile || authState.userAccount
     if (authTokenValue) foundTokens.add(String(authTokenValue))
     if (authPhoneValue && PHONE_NUMBER_PATTERN.test(String(authPhoneValue))) {
       foundPhoneNumbers.add(PHONE_NUMBER_PATTERN.exec(String(authPhoneValue))[0])
@@ -368,17 +372,44 @@ async function readDevToolsEndpoint(profile, hasBrowserExited) {
   }
 }
 
-async function pageTarget(port) {
+async function pageTargets(port) {
   try {
     const targetListResponse = await fetch(`http://127.0.0.1:${port}/json/list`)
-    const pageTargets = await targetListResponse.json()
-    return (
-      (pageTargets || []).find((pageTargetEntry) => pageTargetEntry.type === "page" && /139\.com/.test(pageTargetEntry.url || "")) ||
-      (pageTargets || []).find((pageTargetEntry) => pageTargetEntry.type === "page")
+    const targetList = await targetListResponse.json()
+    const pages = (targetList || []).filter(
+      (targetEntry) => targetEntry.type === "page" && targetEntry.webSocketDebuggerUrl,
     )
+    return [
+      ...pages.filter((targetEntry) => /139\.com/.test(targetEntry.url || "")),
+      ...pages.filter((targetEntry) => !/139\.com/.test(targetEntry.url || "")),
+    ]
   } catch {
-    return null
+    return []
   }
+}
+
+async function pageCredentialCandidates(port) {
+  const candidates = []
+  for (const targetEntry of await pageTargets(port)) {
+    let pageLevelClient
+    try {
+      pageLevelClient = await connect(targetEntry.webSocketDebuggerUrl)
+      await pageLevelClient.call("Runtime.enable")
+      const evaluateResult = await pageLevelClient.call("Runtime.evaluate", {
+        expression: READ_PAGE_AUTH_SCRIPT,
+        returnByValue: true,
+      })
+      for (const candidateEntry of credentialCandidatesFromPageProbe(evaluateResult?.result?.value || "")) {
+        if (!candidates.some((existingCandidate) => existingCandidate.key === candidateEntry.key)) {
+          candidates.push(candidateEntry)
+        }
+      }
+    } catch {
+    } finally {
+      pageLevelClient?.close()
+    }
+  }
+  return candidates
 }
 
 export async function startLoginWindow({ url = LOGIN_PAGE, env = process.env } = {}) {
@@ -445,39 +476,12 @@ export async function startLoginWindow({ url = LOGIN_PAGE, env = process.env } =
     async waitForLogin({ timeoutMs = 300_000, intervalMs = 1500, verify } = {}) {
       const deadline = Date.now() + timeoutMs
       let lastFailureReason = "还没读到登录态"
-      let pageLevelClient = null
       try {
         for (;;) {
           if (browserExited) return { ok: false, reason: "登录窗口被关闭了，登录没完成" }
           if (Date.now() > deadline) return { ok: false, reason: `等了 ${Math.round(timeoutMs / 1000)} 秒还没登录成功` }
 
-          if (!pageLevelClient) {
-            const pageTargetInfo = await pageTarget(debugPort)
-            if (pageTargetInfo?.webSocketDebuggerUrl) {
-              try {
-                pageLevelClient = await connect(pageTargetInfo.webSocketDebuggerUrl)
-                await pageLevelClient.call("Runtime.enable")
-              } catch {
-                pageLevelClient = null
-              }
-            }
-          }
-
-          let probePayload = ""
-          if (pageLevelClient) {
-            try {
-              const evaluateResult = await pageLevelClient.call("Runtime.evaluate", {
-                expression: READ_PAGE_AUTH_SCRIPT,
-                returnByValue: true,
-              })
-              probePayload = evaluateResult?.result?.value || ""
-            } catch {
-              pageLevelClient.close()
-              pageLevelClient = null
-            }
-          }
-
-          const credentialCandidates = credentialCandidatesFromPageProbe(probePayload)
+          const credentialCandidates = await pageCredentialCandidates(debugPort)
 
           if (credentialCandidates.length < 4) {
             try {
@@ -514,7 +518,6 @@ export async function startLoginWindow({ url = LOGIN_PAGE, env = process.env } =
           await sleep(intervalMs)
         }
       } finally {
-        pageLevelClient?.close()
         browserLevelClient.close()
       }
     },

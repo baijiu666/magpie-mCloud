@@ -36,6 +36,16 @@ test("页面探测：没登录（空 token / 手机号不合法）→ 无候选"
   assert.deepEqual(credentialCandidatesFromPageProbe({ auth: { token: "y".repeat(40), accountPhone: "12345" } }), [])
 })
 
+test("页面探测：auth 里的 phone / mobile 字段也认", () => {
+  for (const phoneKey of ["phone", "mobile"]) {
+    const candidateList = credentialCandidatesFromPageProbe({
+      auth: { token: "z".repeat(40), [phoneKey]: "17812344697" },
+    })
+    assert.equal(candidateList.length, 1)
+    assert.equal(candidateList[0].phone, "17812344697")
+  }
+})
+
 test("找浏览器：目录不算浏览器，可执行文件才算", async () => {
   const fsModule = await import("node:fs")
   const osModule = await import("node:os")
