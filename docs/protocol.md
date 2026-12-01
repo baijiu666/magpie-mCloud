@@ -175,7 +175,7 @@ MClaw 另外用一份 token。余额字段与灵犀相同，都是 `RHR135`。�
 
 App 内嵌的 AI 前端 `ai-helper` 用 localStorage 的 `login_tokenInfo`。该对象的字段有 `token`、`userDomainId`、`account` 和 `routerMap`。这两套登录态不一致。因此插件两条路径都要试。
 
-插件不能直接读 Chrome 的 cookie 库。Chrome 运行期间该文件被独占，复制都失败。文件里的值还用系统密钥加密，算法是 DPAPI 或 App-Bound。插件解不开。因此浏览器登录用受控窗口，并用 CDP 问页面。在临时 profile 里登录一次。插件用 `Runtime.evaluate` 读 Vuex。读不到时用 `Storage.getCookies` 兜底。插件拿到令牌后关闭窗口，并删除 profile。
+插件不能直接读 Chrome 的 cookie 库。Chrome 运行期间该文件被独占，复制都失败。文件里的值还用系统密钥加密，算法是 DPAPI 或 App-Bound。插件解不开。因此浏览器登录用受控窗口，并用 CDP 问页面。每次登录使用隔离的临时 profile。插件用 `Runtime.evaluate` 读 Vuex。读不到时用 `Storage.getCookies` 兜底。插件拿到令牌后关闭窗口，并删除临时 profile。
 
 登录窗口开在 magpie 进程所在的机器上。Windows、macOS、Linux 都支持。查找浏览器时要求「是普通文件并且可执行」。目录不算。Windows 按 `Program Files`、`Program Files (x86)`、`LOCALAPPDATA` 和 `PATH` 找 `chrome.exe` 与 `msedge.exe`。macOS 按 `/Applications`、`~/Applications` 和 `PATH` 找 Chrome、Chrome Canary、Edge、Chromium。Linux 按 `/usr/bin`、`/opt`、Snap、Flatpak 和 `PATH` 找 Chrome、Edge、Chromium。浏览器装在别处时用 `MCLOUD_BROWSER_EXE` 指定。2026-11-29 在一台装了 Chrome 158 的 Linux 桌面上，magpie 的用户服务没有 `DISPLAY`，桌面会话是 `DISPLAY=:1`。进程带上这个 `DISPLAY` 后，调试端口 `/json/version` 返回 `Chrome/158.0.8127.88`。只搜 Windows 路径时，同一台机器会报「没有可用的 Chrome 或 Edge」。
 

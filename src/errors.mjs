@@ -93,4 +93,4 @@ export function errorResponse(err) {
 
 export const signInRequired = (message) => jsonError(401, message, CODES.signInRequired, "authentication_error")
 export const notImplemented = (what) =>
-  jsonError(501, `暂不支持 ${what}：本插件只提供 /chat/completions 与 /models`, CODES.notImplemented, "not_implemented")
+  jsonError(501, `暂不支持 ${what}：本插件只提供 /chat/completions、/images/generations 与 /models`, CODES.notImplemented, "not_implemented")

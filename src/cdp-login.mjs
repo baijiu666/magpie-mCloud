@@ -404,6 +404,7 @@ export function launchArgs({ port, profile, url = LOGIN_PAGE }) {
     `--remote-debugging-port=${port}`,
     "--remote-allow-origins=*",
     `--user-data-dir=${profile}`,
+    "--disable-blink-features=AutomationControlled",
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-features=Translate",
@@ -610,14 +611,14 @@ async function pageCredentialCandidates(port) {
   return candidates
 }
 
-export async function startLoginWindow({ url = LOGIN_PAGE, env = process.env } = {}) {
+export async function startLoginWindow({ url = LOGIN_PAGE, env = process.env, spawnBrowser } = {}) {
   const browserExecutable = findBrowser(env)
   if (!browserExecutable) throw new Error("没找到 Chrome/Edge：装一个，或用 MCLOUD_BROWSER_EXE 指定路径")
 
   const profile = fileSystem.mkdtempSync(path.join(operatingSystem.tmpdir(), "yun139-login-"))
   let spawnFunction
   try {
-    spawnFunction = await getSpawnFunction()
+    spawnFunction = spawnBrowser || (await getSpawnFunction())
   } catch {
     fileSystem.rmSync(profile, { recursive: true, force: true })
     throw new Error("当前运行环境不提供子进程能力，无法启动登录窗口。请检查系统设置后重试")
