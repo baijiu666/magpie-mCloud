@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## 0.1.10 — 2026-12-01
+
+- **浏览器目录扩到常见 Chromium 内核**：Windows 先查注册表 `App Paths`，再查 Chrome、Chrome Canary、Chromium、Edge、Brave、Vivaldi、Opera、360、QQ、搜狗、2345、猎豹、Maxthon、UC、夸克、Yandex、Whale、Arc；macOS 增加 Brave、Vivaldi、Opera、Yandex、Whale、Arc；Linux 增加 Brave、Vivaldi、Opera、Yandex 的系统路径与 Flatpak。
+
 ## 0.1.9 — 2026-12-01
 
 - **补齐跨平台浏览器查找**：macOS 增加 Chrome、Chrome Canary、Edge、Chromium 的 `/Applications` 与 `~/Applications` 路径；Linux 增加 Flatpak 的系统与用户路径；macOS/Linux 的 `PATH` 查找增加 `google-chrome-stable`、`microsoft-edge-stable`、`chrome`、`msedge`。Windows、macOS、Linux 均可用 `MCLOUD_BROWSER_EXE` 覆盖。

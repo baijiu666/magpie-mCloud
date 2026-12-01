@@ -4,6 +4,7 @@ import test from "node:test"
 
 import {
   browserCandidatePaths,
+  browserCandidates,
   credentialCandidatesFromPageProbe,
   environmentRecordFromBlock,
   findBrowser,
@@ -81,9 +82,22 @@ test("找浏览器：Windows 查安装目录里的 Chrome 和 Edge", () => {
       Path: "",
     },
     homeDirectory: "C:\\Users\\user",
+    lookup: () => "",
   }).map((candidatePath) => candidatePath.replaceAll("\\", "/"))
   assert.ok(candidatePaths.some((candidatePath) => candidatePath.endsWith("Google/Chrome/Application/chrome.exe")))
   assert.ok(candidatePaths.some((candidatePath) => candidatePath.endsWith("Microsoft/Edge/Application/msedge.exe")))
+  assert.ok(candidatePaths.some((candidatePath) => candidatePath.endsWith("360ChromeX/Chrome/Application/360ChromeX.exe")))
+  assert.ok(candidatePaths.some((candidatePath) => candidatePath.endsWith("Tencent/QQBrowser/Application/QQBrowser.exe")))
+})
+
+test("找浏览器：Windows 注册表路径优先于安装目录", () => {
+  const candidateList = browserCandidates({
+    platform: "win32",
+    env: { LOCALAPPDATA: "C:\\Users\\user\\AppData\\Local", Path: "" },
+    homeDirectory: "C:\\Users\\user",
+    lookup: (executableName) => (executableName === "QQBrowser.exe" ? "D:\\QQ\\QQBrowser.exe" : ""),
+  })
+  assert.equal(candidateList[0].path, "D:\\QQ\\QQBrowser.exe")
 })
 
 test("找浏览器：macOS 查系统和用户 Applications", () => {

@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process"
 import fileSystem from "node:fs"
 import operatingSystem from "node:os"
 import path from "node:path"
@@ -49,26 +50,150 @@ const DESKTOP_SESSION_NAMES = [
 
 const GRAPHICAL_VARIABLE_NAMES = ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"]
 
+const WINDOWS_BROWSER_EXECUTABLES = [
+  "chrome.exe",
+  "360ChromeX.exe",
+  "360chrome.exe",
+  "360se.exe",
+  "QQBrowser.exe",
+  "Brave.exe",
+  "vivaldi.exe",
+  "opera.exe",
+  "SogouExplorer.exe",
+  "2345Explorer.exe",
+  "liebao.exe",
+  "Maxthon.exe",
+  "UCBrowser.exe",
+  "Quark.exe",
+  "msedge.exe",
+  "browser.exe",
+  "whale.exe",
+  "Arc.exe",
+]
+
 const LINUX_BROWSER_PATHS = [
   "/usr/bin/google-chrome-stable",
   "/usr/bin/google-chrome",
+  "/usr/bin/google-chrome-beta",
+  "/usr/bin/google-chrome-unstable",
   "/opt/google/chrome/chrome",
-  "/usr/bin/microsoft-edge-stable",
-  "/usr/bin/microsoft-edge",
   "/usr/bin/chromium",
   "/usr/bin/chromium-browser",
   "/snap/bin/chromium",
+  "/usr/bin/microsoft-edge-stable",
+  "/usr/bin/microsoft-edge",
+  "/usr/bin/microsoft-edge-beta",
+  "/usr/bin/microsoft-edge-dev",
+  "/usr/bin/brave-browser",
+  "/usr/bin/brave-browser-stable",
+  "/usr/bin/brave",
+  "/usr/bin/vivaldi",
+  "/usr/bin/vivaldi-stable",
+  "/usr/bin/opera",
+  "/usr/bin/yandex-browser",
+  "/usr/bin/yandex-browser-stable",
   "/var/lib/flatpak/exports/bin/com.google.Chrome",
   "/var/lib/flatpak/exports/bin/com.microsoft.Edge",
   "/var/lib/flatpak/exports/bin/org.chromium.Chromium",
+  "/var/lib/flatpak/exports/bin/com.brave.Browser",
+  "/var/lib/flatpak/exports/bin/com.vivaldi.Vivaldi",
+  "/var/lib/flatpak/exports/bin/com.opera.Opera",
+  "/var/lib/flatpak/exports/bin/ru.yandex.Browser",
 ]
 
 const DARWIN_BROWSER_BUNDLES = [
   ["Google Chrome", "Google Chrome"],
   ["Google Chrome Canary", "Google Chrome Canary"],
-  ["Microsoft Edge", "Microsoft Edge"],
   ["Chromium", "Chromium"],
+  ["Microsoft Edge", "Microsoft Edge"],
+  ["Brave Browser", "Brave Browser"],
+  ["Vivaldi", "Vivaldi"],
+  ["Opera", "Opera"],
+  ["Yandex", "Yandex"],
+  ["Whale", "Whale"],
+  ["Arc", "Arc"],
 ]
+
+const LINUX_FLATPAK_APPLICATIONS = [
+  "com.google.Chrome",
+  "com.microsoft.Edge",
+  "org.chromium.Chromium",
+  "com.brave.Browser",
+  "com.vivaldi.Vivaldi",
+  "com.opera.Opera",
+  "ru.yandex.Browser",
+]
+
+const UNIX_PATH_BROWSER_NAMES = [
+  "google-chrome",
+  "google-chrome-stable",
+  "google-chrome-beta",
+  "google-chrome-unstable",
+  "chromium",
+  "chromium-browser",
+  "microsoft-edge",
+  "microsoft-edge-stable",
+  "microsoft-edge-beta",
+  "microsoft-edge-dev",
+  "brave-browser",
+  "brave-browser-stable",
+  "brave",
+  "vivaldi",
+  "vivaldi-stable",
+  "opera",
+  "yandex-browser",
+  "yandex-browser-stable",
+  "chrome",
+  "msedge",
+]
+
+let windowsRegistryCache = null
+
+function windowsRegistryBrowserPaths() {
+  if (windowsRegistryCache) return windowsRegistryCache
+  const registryBrowsers = new Map()
+  if (process.platform === "win32") {
+    const registryTails = [
+      "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths",
+      "SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\App Paths",
+    ]
+    for (const registryRoot of ["HKCU", "HKLM"]) {
+      for (const registryTail of registryTails) {
+        let registryOutput = ""
+        try {
+          registryOutput = execFileSync("reg", ["query", `${registryRoot}\\${registryTail}`, "/s"], {
+            encoding: "utf8",
+            timeout: 15_000,
+            stdio: ["ignore", "pipe", "ignore"],
+          })
+        } catch {
+          continue
+        }
+        let currentExecutable = ""
+        for (const registryLine of registryOutput.split(/\r?\n/)) {
+          const trimmedLine = registryLine.trim()
+          if (/^HKEY_/i.test(trimmedLine)) {
+            const appPathMarker = trimmedLine.toLowerCase().lastIndexOf("app paths\\")
+            currentExecutable = appPathMarker >= 0 ? trimmedLine.slice(appPathMarker + "app paths\\".length).trim() : ""
+            continue
+          }
+          if (!currentExecutable || !/\bREG_SZ\b/i.test(registryLine)) continue
+          const executablePath = (registryLine.split(/\bREG_SZ\b/i)[1]?.trim() || "").replace(/^"|"$/g, "")
+          const executableKey = currentExecutable.toLowerCase()
+          if (executablePath && /\.exe$/i.test(executablePath) && fileSystem.existsSync(executablePath) && !registryBrowsers.has(executableKey)) {
+            registryBrowsers.set(executableKey, executablePath)
+          }
+        }
+      }
+    }
+  }
+  windowsRegistryCache = registryBrowsers
+  return registryBrowsers
+}
+
+export function windowsRegistryBrowserPath(executableName) {
+  return windowsRegistryBrowserPaths().get(String(executableName || "").toLowerCase()) || ""
+}
 
 function darwinBrowserPaths(homeDirectory) {
   return DARWIN_BROWSER_BUNDLES.flatMap(([bundleName, executableName]) => [
@@ -78,39 +203,59 @@ function darwinBrowserPaths(homeDirectory) {
 }
 
 function linuxFlatpakUserPaths(homeDirectory) {
-  return [
-    "com.google.Chrome",
-    "com.microsoft.Edge",
-    "org.chromium.Chromium",
-  ].map((applicationId) => path.join(homeDirectory, ".local", "share", "flatpak", "exports", "bin", applicationId))
+  return LINUX_FLATPAK_APPLICATIONS.map((applicationId) =>
+    path.join(homeDirectory, ".local", "share", "flatpak", "exports", "bin", applicationId),
+  )
 }
 
-function windowsBrowserPaths(env, homeDirectory) {
-  const programFiles = env.ProgramFiles || "C:\\Program Files"
-  const programFilesX86 = env["ProgramFiles(x86)"] || "C:\\Program Files (x86)"
+function windowsBrowserEntries(env, homeDirectory) {
+  const programFiles = env.ProgramFiles || env.PROGRAMFILES || "C:\\Program Files"
+  const programFilesX86 = env["ProgramFiles(x86)"] || env["PROGRAMFILES(X86)"] || "C:\\Program Files (x86)"
   const localAppData = env.LOCALAPPDATA || path.join(homeDirectory, "AppData", "Local")
+  const roamingAppData = env.APPDATA || path.join(homeDirectory, "AppData", "Roaming")
   return [
-    path.join(programFiles, "Google", "Chrome", "Application", "chrome.exe"),
-    path.join(programFilesX86, "Google", "Chrome", "Application", "chrome.exe"),
-    path.join(localAppData, "Google", "Chrome", "Application", "chrome.exe"),
-    path.join(programFilesX86, "Microsoft", "Edge", "Application", "msedge.exe"),
-    path.join(programFiles, "Microsoft", "Edge", "Application", "msedge.exe"),
-    path.join(localAppData, "Microsoft", "Edge", "Application", "msedge.exe"),
+    ["Chrome", path.join(programFiles, "Google", "Chrome", "Application", "chrome.exe")],
+    ["Chrome", path.join(programFilesX86, "Google", "Chrome", "Application", "chrome.exe")],
+    ["Chrome", path.join(localAppData, "Google", "Chrome", "Application", "chrome.exe")],
+    ["Chrome Canary", path.join(localAppData, "Google", "Chrome SxS", "Application", "chrome.exe")],
+    ["Chromium", path.join(localAppData, "Chromium", "Application", "chrome.exe")],
+    ["Chromium", path.join(programFiles, "Chromium", "Application", "chrome.exe")],
+    ["Chromium", path.join(programFilesX86, "Chromium", "Application", "chrome.exe")],
+    ["360极速浏览器X", path.join(localAppData, "360ChromeX", "Chrome", "Application", "360ChromeX.exe")],
+    ["360浏览器", path.join(localAppData, "360Chrome", "Chrome", "Application", "360chrome.exe")],
+    ["360浏览器", path.join(programFiles, "360Chrome", "Chrome", "Application", "360chrome.exe")],
+    ["360安全浏览器", path.join(roamingAppData, "secoresdk", "360se6", "Application", "360se.exe")],
+    ["360安全浏览器", path.join(localAppData, "360se", "Application", "360se.exe")],
+    ["QQ浏览器", path.join(localAppData, "Tencent", "QQBrowser", "Application", "QQBrowser.exe")],
+    ["QQ浏览器", path.join(programFiles, "Tencent", "QQBrowser", "QQBrowser.exe")],
+    ["Brave", path.join(programFiles, "BraveSoftware", "Brave-Browser", "Application", "brave.exe")],
+    ["Brave", path.join(localAppData, "BraveSoftware", "Brave-Browser", "Application", "brave.exe")],
+    ["Vivaldi", path.join(localAppData, "Vivaldi", "Application", "vivaldi.exe")],
+    ["Opera", path.join(localAppData, "Programs", "Opera", "opera.exe")],
+    ["Opera", path.join(roamingAppData, "Opera Software", "Opera Stable", "opera.exe")],
+    ["搜狗浏览器", path.join(localAppData, "SogouExplorer", "SogouExplorer.exe")],
+    ["2345浏览器", path.join(localAppData, "2345Explorer", "2345Explorer.exe")],
+    ["猎豹浏览器", path.join(localAppData, "liebao", "liebao.exe")],
+    ["Maxthon", path.join(roamingAppData, "Maxthon3", "Bin", "Maxthon.exe")],
+    ["UC浏览器", path.join(localAppData, "UCBrowser", "Application", "UCBrowser.exe")],
+    ["夸克浏览器", path.join(localAppData, "Quark", "Quark.exe")],
+    ["Edge", path.join(programFilesX86, "Microsoft", "Edge", "Application", "msedge.exe")],
+    ["Edge", path.join(programFiles, "Microsoft", "Edge", "Application", "msedge.exe")],
+    ["Edge", path.join(localAppData, "Microsoft", "Edge", "Application", "msedge.exe")],
+    ["Yandex", path.join(localAppData, "Yandex", "YandexBrowser", "Application", "browser.exe")],
+    ["Whale", path.join(localAppData, "Naver", "Naver Whale", "Application", "whale.exe")],
+    ["Arc", path.join(localAppData, "Arc", "Arc.exe")],
   ]
 }
 
-function pathBrowserNames(platformName) {
-  if (platformName === "win32") return ["chrome.exe", "msedge.exe"]
-  return [
-    "google-chrome",
-    "google-chrome-stable",
-    "microsoft-edge",
-    "microsoft-edge-stable",
-    "chromium",
-    "chromium-browser",
-    "chrome",
-    "msedge",
-  ]
+function dedupeBrowserCandidates(candidateList) {
+  const seenPaths = new Set()
+  return candidateList.filter((candidateEntry) => {
+    const candidateKey = candidateEntry.path.toLowerCase()
+    if (seenPaths.has(candidateKey)) return false
+    seenPaths.add(candidateKey)
+    return true
+  })
 }
 
 export function isUsableBrowserPath(candidatePath) {
@@ -123,31 +268,59 @@ export function isUsableBrowserPath(candidatePath) {
   }
 }
 
-export function browserCandidatePaths({ platformName, env, homeDirectory }) {
-  const listedPaths =
-    platformName === "win32"
-      ? windowsBrowserPaths(env, homeDirectory)
-      : platformName === "darwin"
-        ? darwinBrowserPaths(homeDirectory)
-        : [...LINUX_BROWSER_PATHS, ...linuxFlatpakUserPaths(homeDirectory)]
-  const pathValue = platformName === "win32" ? env.Path || env.PATH || "" : env.PATH || ""
-  const pathSeparator = platformName === "win32" ? ";" : ":"
-  const pathNames = pathBrowserNames(platformName)
-  const pathHits = []
-  for (const pathDirectory of pathValue.split(pathSeparator)) {
-    if (!pathDirectory) continue
-    for (const browserName of pathNames) pathHits.push(path.join(pathDirectory, browserName))
+export function browserCandidates({
+  platform = process.platform,
+  env = process.env,
+  homeDirectory = operatingSystem.homedir(),
+  lookup = windowsRegistryBrowserPath,
+} = {}) {
+  const candidateList = []
+  const addCandidate = (name, candidatePath) => {
+    if (candidatePath) candidateList.push({ name, path: candidatePath })
   }
-  return [...listedPaths, ...pathHits]
+  if (platform === "win32") {
+    for (const browserExecutable of WINDOWS_BROWSER_EXECUTABLES) {
+      const registryPath = lookup(browserExecutable)
+      addCandidate(browserExecutable.replace(/\.exe$/i, ""), registryPath)
+    }
+    for (const [browserName, browserPath] of windowsBrowserEntries(env, homeDirectory)) {
+      addCandidate(browserName, browserPath)
+    }
+    const pathValue = env.Path || env.PATH || ""
+    for (const pathDirectory of pathValue.split(";")) {
+      if (!pathDirectory) continue
+      for (const browserExecutable of WINDOWS_BROWSER_EXECUTABLES) {
+        addCandidate(browserExecutable.replace(/\.exe$/i, ""), path.join(pathDirectory, browserExecutable))
+      }
+    }
+    return dedupeBrowserCandidates(candidateList)
+  }
+  const listedPaths = platform === "darwin" ? darwinBrowserPaths(homeDirectory) : [...LINUX_BROWSER_PATHS, ...linuxFlatpakUserPaths(homeDirectory)]
+  for (const listedPath of listedPaths) addCandidate(path.basename(listedPath), listedPath)
+  for (const pathDirectory of (env.PATH || "").split(":")) {
+    if (!pathDirectory) continue
+    for (const browserName of UNIX_PATH_BROWSER_NAMES) addCandidate(browserName, path.join(pathDirectory, browserName))
+  }
+  return dedupeBrowserCandidates(candidateList)
+}
+
+export function browserCandidatePaths({ platformName, env, homeDirectory, lookup }) {
+  return browserCandidates({ platform: platformName, env, homeDirectory, lookup }).map((candidateEntry) => candidateEntry.path)
 }
 
 export function findBrowser(env = process.env, options = {}) {
   const fileExists = options.fileExists || isUsableBrowserPath
   const platformName = options.platform || process.platform
   const homeDirectory = options.homeDirectory || operatingSystem.homedir()
-  const configuredBrowserPath = env.MCLOUD_BROWSER_EXE
+  const configuredBrowserPath = String(env.MCLOUD_BROWSER_EXE || "").trim()
   if (configuredBrowserPath) return fileExists(configuredBrowserPath) ? configuredBrowserPath : ""
-  return browserCandidatePaths({ platformName, env, homeDirectory }).find((candidatePath) => fileExists(candidatePath)) || ""
+  const candidateEntry = browserCandidates({
+    platform: platformName,
+    env,
+    homeDirectory,
+    lookup: options.lookup,
+  }).find((candidateBrowser) => fileExists(candidateBrowser.path))
+  return candidateEntry?.path || ""
 }
 
 export function environmentRecordFromBlock(environmentBlock) {
