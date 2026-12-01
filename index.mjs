@@ -7,7 +7,7 @@ import {
   runAccountExclusive,
 } from "./src/account.mjs"
 import { AI_BASE, fetchUserId } from "./src/api.mjs"
-import { findBrowser, startLoginWindow } from "./src/cdp-login.mjs"
+import { findBrowser, LOGIN_PAGE, startLoginWindow } from "./src/cdp-login.mjs"
 import { estimateTokens, runTurn } from "./src/chat.mjs"
 import { accountLabel, isExpired, maskPhone, normalizeCredential } from "./src/credential.mjs"
 import { CODES, errorResponse, jsonError, notImplemented, signInRequired } from "./src/errors.mjs"
@@ -215,7 +215,7 @@ export const LingxiPlugin = async () => {
             }
 
             return {
-              url: "",
+              url: LOGIN_PAGE,
               opened: true,
               method: "auto",
               instructions:

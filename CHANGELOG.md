@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## 0.1.7 — 2026-12-01
+
+- **修复浏览器登录没有「继续」按钮**：`authorize` 返回的 `url` 从空串改为云盘登录页。宿主在拿到非空 `url` 时才渲染继续按钮；窗口仍由插件自己打开，不会重复弹浏览器。
+
 ## 0.1.6 — 2026-12-01
 
 - **清理重复与死代码**：`AI_BASE` 只保留 `src/api.mjs` 一处，`models.mjs` 与 `index.mjs` 都从那里导入；删掉 `auth.options` 空数组与只能由测试调用的 `resetAccountCaches`、`clearUploadCache` 导出，以及 `UPSTREAM`、`THINK_VARIANTS`、`NO_VARIANTS`、`leadCopyText` 的多余导出。行为不变。
