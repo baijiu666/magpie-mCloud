@@ -46,8 +46,9 @@ test("带正文的 036 不算卡片", () => {
   assert.equal(parsedTextFrame.text, "图里是一只猫")
 })
 
-test("errorMessage 只在明显是失败时当错误（正常响应里也有状态描述）", () => {
+test("errorMessage 保留上游原文，只忽略明确表示成功的内容", () => {
   assert.equal(parseFrame(upstreamFrame("x", { errorMessage: "请求成功" })).error, "")
+  assert.equal(parseFrame(upstreamFrame("x", { errorMessage: "quota exceeded" })).error, "quota exceeded")
   assert.match(parseFrame(upstreamFrame("x", { errorMessage: "模型调用失败" })).error, /失败/)
 })
 

@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 0.1.11 — 2026-12-01
+
+- **错误原样透传**：去掉 401、超长、404、图片、429 等兜底文案里的原因推测和建议；上游有 `message` 就原样保留，缺 `message` 只写 `上游返回 <status>`。
+- **无权限码映射**：上游 `200 + success:false + 05050006` 映射为 `403 permission_denied`，保留原话「暂无权限！」。
+- **不再丢弃上游错误文本**：`errorMessage` 只忽略明确表示成功的值，`quota exceeded`、`forbidden` 等不再被过滤。
+- **流式错误保留状态**：`turnErrorResponse` 不再固定 502；上游有 `status` 时按原状态映射。
+
 ## 0.1.10 — 2026-12-01
 
 - **浏览器目录扩到常见 Chromium 内核**：Windows 先查注册表 `App Paths`，再查 Chrome、Chrome Canary、Chromium、Edge、Brave、Vivaldi、Opera、360、QQ、搜狗、2345、猎豹、Maxthon、UC、夸克、Yandex、Whale、Arc；macOS 增加 Brave、Vivaldi、Opera、Yandex、Whale、Arc；Linux 增加 Brave、Vivaldi、Opera、Yandex 的系统路径与 Flatpak。

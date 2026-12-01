@@ -23,7 +23,21 @@ test("超长：10030301 / 文案 → 400 context_length_exceeded", async () => {
   assert.equal(responseObject.status, 400)
   const bodyObject = await bodyOf(responseObject)
   assert.equal(bodyObject.error.code, CODES.contextLengthExceeded)
-  assert.match(bodyObject.error.message, /上限/)
+  assert.equal(bodyObject.error.message, "文本输入内容已超最大字符限制")
+})
+
+test("无权限：上游 200 + 05050006 → 403 permission_denied，原话保留", async () => {
+  const responseObject = errorResponse({ status: 200, code: "05050006", message: "暂无权限！" })
+  assert.equal(responseObject.status, 403)
+  const bodyObject = await bodyOf(responseObject)
+  assert.equal(bodyObject.error.code, CODES.permissionDenied)
+  assert.equal(bodyObject.error.message, "暂无权限！")
+})
+
+test("缺 message：只写中性占位，不补原因", async () => {
+  assert.equal((await bodyOf(errorResponse({ status: 429 }))).error.message, "上游返回 429")
+  assert.equal((await bodyOf(errorResponse({ status: 500 }))).error.message, "上游返回 500")
+  assert.equal((await bodyOf(errorResponse({ status: 200, code: "10030301" }))).error.message, "上游返回 400")
 })
 
 test("模型不可用 → 404（换模型才有救）", async () => {

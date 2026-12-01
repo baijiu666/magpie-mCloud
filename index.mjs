@@ -163,13 +163,13 @@ function usageOf(turnResult) {
 }
 
 function turnErrorResponse(turnResult) {
-  return errorResponse({ message: turnResult.error, code: turnResult.code, status: 502 })
+  return errorResponse({ message: turnResult.error, code: turnResult.code, status: turnResult.status || 502 })
 }
 
 function attachmentFailure(attachmentError) {
   return jsonError(
     502,
-    `附件上传失败：${String(attachmentError?.message || attachmentError)}。文件没有送到云盘；去掉附件重发，或稍后再试。`,
+    `附件上传失败：${String(attachmentError?.message || attachmentError)}`,
     CODES.upstreamError,
   )
 }
@@ -374,7 +374,7 @@ export const LingxiPlugin = async () => {
                 if (turnResult.card && !turnResult.text) {
                   return jsonError(
                     502,
-                    "上游把这句话当成了功能请求，返回了推荐卡片（没有真正回答）。换个说法再试一次。",
+                    "上游返回功能推荐卡片，没有回答正文",
                     CODES.upstreamError,
                   )
                 }

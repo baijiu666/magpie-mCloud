@@ -1,6 +1,7 @@
 export const OVER_LIMIT_CODE = "10030301"
 export const AUTH_CODE = "01000002"
 export const MODEL_UNAVAILABLE_CODE = "01000001"
+export const PERMISSION_CODE = "05050006"
 
 export function parseFrame(payload) {
   const framePayload = String(payload ?? "").trim()
@@ -64,7 +65,8 @@ function leadCopyText(leadCopyValue) {
 function meaningfulErrorMessage(errorText) {
   const trimmedText = typeof errorText === "string" ? errorText.trim() : ""
   if (!trimmedText) return ""
-  return /失败|错误|异常|超时|拒绝|无效|error|fail|timeout|denied|invalid/i.test(trimmedText) ? trimmedText : ""
+  if (/^(请求成功|成功|success|ok)$/i.test(trimmedText)) return ""
+  return trimmedText
 }
 
 export function appendDelta(previousText, deltaChunk) {

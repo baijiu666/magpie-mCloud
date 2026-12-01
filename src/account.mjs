@@ -64,7 +64,7 @@ export async function accountModels({ authorization, fetchImpl = fetch, signal }
     }))
     .filter((modelItem) => modelItem.code)
 
-  if (!models.length) throw new UpstreamError("账号没有可用模型（权益可能没开通）", { status: 502 })
+  if (!models.length) throw new UpstreamError("账号没有可用模型", { status: 502 })
 
   const currentModel = models.find((modelItem) => modelItem.current)
   if (currentModel) storeCacheRecord(lastModelType, cacheKey, currentModel.code)
