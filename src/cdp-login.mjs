@@ -23,8 +23,9 @@ const READ_PAGE_AUTH_SCRIPT = `(() => {
       userDomainId: authState.userDomainId || ""
     }
   } catch (readError) {}
-  for (const storage of [localStorage, sessionStorage]) {
+  for (const storageName of ["localStorage", "sessionStorage"]) {
     try {
+      const storage = window[storageName]
       for (let storageIndex = 0; storageIndex < storage.length; storageIndex++) {
         const storageKeyName = storage.key(storageIndex)
         const storageValue = storage.getItem(storageKeyName) || ""
