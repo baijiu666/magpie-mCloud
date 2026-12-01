@@ -6,6 +6,7 @@
 - **无权限码映射**：上游 `200 + success:false + 05050006` 映射为 `403 permission_denied`，保留原话「暂无权限！」。
 - **不再丢弃上游错误文本**：`errorMessage` 只忽略明确表示成功的值，`quota exceeded`、`forbidden` 等不再被过滤。
 - **流式错误保留状态**：`turnErrorResponse` 不再固定 502；上游有 `status` 时按原状态映射。
+- **工具结果后自动继续**：最后一条是 `tool`/`function` 时补一句「请根据上面的工具结果回答我」，模型不再返回空正文。
 
 ## 0.1.10 — 2026-12-01
 

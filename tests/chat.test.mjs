@@ -12,6 +12,7 @@ process.env.MCLOUD_USER_BASE = fakeUpstream.url
 process.env.MCLOUD_BENEFIT_BASE = fakeUpstream.url
 
 const { runTurn } = await import("../src/chat.mjs")
+const { buildDialogue } = await import("../src/prompt.mjs")
 const { UpstreamError } = await import("../src/api.mjs")
 
 const USER_MESSAGES = [{ role: "user", content: "你好" }]
@@ -98,6 +99,16 @@ test("历史会压进 dialogue：用户/助手/工具结果都带标记", async 
   assert.match(dialoguePrompt, /【工具调用 id=c1 name=read】/)
   assert.match(dialoguePrompt, /内容是 hello/)
   assert.match(dialoguePrompt, /那它写了什么$/)
+})
+
+test("最后一条是工具结果时补一句让模型回答", () => {
+  const dialogueText = buildDialogue([
+    { role: "user", content: "读 a.txt" },
+    { role: "assistant", content: null, tool_calls: [{ id: "c1", function: { name: "read", arguments: '{"path":"a"}' } }] },
+    { role: "tool", tool_call_id: "c1", name: "read", content: "内容是 hello" },
+  ])
+  assert.match(dialogueText, /内容是 hello/)
+  assert.match(dialogueText, /请根据上面的工具结果回答我。$/)
 })
 
 test("超长：上游报 10030301 → 缩预算重试，客户端无感", async () => {

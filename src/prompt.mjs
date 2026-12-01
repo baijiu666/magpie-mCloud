@@ -56,6 +56,10 @@ export function buildDialogue(messages, { budget = DEFAULT_BUDGET } = {}) {
   const messageList = (Array.isArray(messages) ? messages : []).filter(
     (messageRecord) => messageRecord && messageRecord.role && messageRecord.role !== "system",
   )
+  const lastMessage = messageList.at(-1)
+  if (lastMessage?.role === "tool" || lastMessage?.role === "function") {
+    messageList.push({ role: "user", content: "请根据上面的工具结果回答我。" })
+  }
   const renderedEntries = messageList
     .map((messageRecord) => renderMessage(messageRecord))
     .map((messageText, messageIndex) => ({ messageIndex, messageText }))
