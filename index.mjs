@@ -172,20 +172,12 @@ function usageOf(turnResult) {
   }
 }
 
-function turnFailure(turnResult, requestedModel) {
+function turnFailure(turnResult) {
   if (turnResult.error) {
     return {
       message: turnResult.error,
       code: turnResult.code || CODES.upstreamError,
       status: turnResult.status || 502,
-    }
-  }
-  const actualModel = String(turnResult.model || "").trim()
-  if (requestedModel && actualModel && actualModel !== requestedModel) {
-    return {
-      message: `模型切换未生效：请求 ${requestedModel}，上游实际 ${actualModel}`,
-      code: CODES.upstreamError,
-      status: 502,
     }
   }
   if (turnResult.card) {
@@ -455,7 +447,7 @@ export const LingxiPlugin = async () => {
             if (!wantsStream) {
               try {
                 const turnResult = await callTurn({})
-                const failure = turnFailure(turnResult, resolvedModelType)
+                const failure = turnFailure(turnResult)
                 if (failure) return jsonError(failure.status, failure.message, failure.code)
                 return Response.json({
                   id: `chatcmpl-${crypto.randomUUID()}`,
@@ -519,7 +511,7 @@ export const LingxiPlugin = async () => {
                     onDelta: (textDelta) => chunk({ content: textDelta }),
                     onReasoning: (reasoningDelta) => chunk({ reasoning_content: reasoningDelta }),
                   })
-                  const failure = turnFailure(turnResult, resolvedModelType)
+                  const failure = turnFailure(turnResult)
                   if (failure) {
                     const errorPayload = await errorResponse(failure).json().catch(() => ({
                       error: { message: failure.message },

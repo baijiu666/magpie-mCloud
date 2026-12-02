@@ -259,23 +259,23 @@ test("package.json：入口、清单、图标与代码里那份一致", () => {
   assert.equal(pkg.magpie.maxConcurrency, hooks.auth.maxConcurrency)
 })
 
-test("端到端：切换未生效时返回错误，不把旧模型回答冒充新模型", async () => {
+test("端到端：上游返回的模型与请求不一致时仍返回回答", async () => {
   fakeUpstream.setChatHandler((_requestBody, _requestObject, responseObject) => {
     responseObject.writeHead(200, { "content-type": "text/event-stream" })
     responseObject.write(frame("旧模型回答", { modelType: "blian_qwen38_flash", finishReason: "stop" }))
     responseObject.end()
   })
-  const freshToken = basicToken({ phone: "13600136000", secret: "mismatch01" })
+  const freshToken = basicToken({ phone: "13600136000", secret: "mismatch02" })
   const loader = await loaderFor(freshToken)
   const fetchResponse = await loader.fetch(`${loader.baseURL}/chat/completions`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ model: "huoshan_deepseek_v4_1_flash", stream: false, messages: [{ role: "user", content: "hi" }] }),
   })
-  assert.equal(fetchResponse.status, 502)
+  assert.equal(fetchResponse.status, 200)
   const responseBody = await fetchResponse.json()
-  assert.match(responseBody.error.message, /模型切换未生效/)
-  assert.match(responseBody.error.message, /blian_qwen38_flash/)
+  assert.equal(responseBody.choices[0].message.content, "旧模型回答")
+  assert.equal(responseBody.model, "blian_qwen38_flash")
 })
 
 test("tool_choice:none 时不把工具清单发给模型", async () => {
