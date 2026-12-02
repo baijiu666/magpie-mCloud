@@ -81,12 +81,15 @@ test("models：登录后从 agent/list 与 config/get 拿清单、上下文与�
   assert.equal(models["huoshan_deepseek_v4_1_flash"].rate, 0.8, "tokenRatio 要映射到倍率")
   assert.equal(models["huoshan_deepseek_v4_1_flash"].limit.context, 40000, "maxInputLength 要映射到上下文")
   assert.equal(models["blian_qwen38_max"].limit.context, 800000)
+  assert.equal(models["blian_qwen38_max"].rate, 1.5, "tokenRatio 为空时用静态倍率")
   assert.ok(models["blian_qwen38_max"].variants.high, "支持思考的模型要挂")
 })
 
 test("models：没有令牌时退回兜底表（别显示 0 models）", async () => {
   const models = await hooks.provider.models(undefined, { auth: undefined })
   assert.ok(Object.keys(models).length >= 10)
+  assert.equal(models["huoshan_glm_5_3"].rate, 3.5)
+  assert.equal(models["blian_qwen38_flash"].rate, 0.18)
 })
 
 test("usage：读真额度（60万授予 / 10万已用 → 剩余 50万），卡片只留 Token + 有效期", async () => {

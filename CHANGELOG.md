@@ -3,7 +3,8 @@
 ## 0.1.14 — 2026-12-02
 
 - **模型目录改读 `agent/list`**：登录后从 `/api/adapter/assistant/agent/list` 取本号模型清单，`config/get` 补充图片/视频模型；不再只依赖 `config/get`。
-- **倍率自动发现**：`agent/list` 的 `tokenRatio` 映射到 magpie `rate`。当前个人账号所有模型 `tokenRatio` 都是 `null`，因此不显示倍率；有值时会自动显示。
+- **倍率自动发现**：`agent/list` 的 `tokenRatio` 映射到 magpie `rate`，优先于静态值。当前个人账号所有模型 `tokenRatio` 都是 `null`，因此使用旧逆向表里的静态倍率；有值时自动覆盖。
+- **静态倍率**：补回旧逆向数据 `_research/A-upstream.md` 与 `_tmp/mcloud-ai-proxy` 的 `ratio`：Qwen3.8-Max 1.5、Qwen3.8-Flash 0.18、Qwen3.7-Plus 1.5、Qwen3.6-Plus 1、Qwen3.5-Plus 0.6、DeepSeek-V4.1-Flash 1、DeepSeek-V4-Pro 2.5、DeepSeek-V4-Flash 1、GLM-5.3 3.5、GLM-5.2 1、豆包 1、九天 1。
 - **上下文自动发现**：`maxInputLength` 映射到 `limit.context`。实测 Qwen3.8 系列 800000，DeepSeek/GLM/Kimi/豆包 40000，九天 9000。
 
 ## 0.1.13 — 2026-12-01

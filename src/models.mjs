@@ -13,20 +13,20 @@ const THINK_VARIANTS = Object.freeze({
 const NO_VARIANTS = Object.freeze({})
 
 const FALLBACK_MODELS = [
-  { id: "blian_qwen38_max", name: "Qwen3.8-Max" },
-  { id: "huoshan_deepseek_v4_1_flash", name: "DeepSeek-V4.1-Flash" },
-  { id: "huoshan_glm_5_3", name: "GLM-5.3" },
-  { id: "blian_qwen38_flash", name: "Qwen3.8-Flash" },
-  { id: "blian_deepseek_v4_pro", name: "DeepSeek-V4-Pro" },
-  { id: "blian_deepseek_v4_flash", name: "DeepSeek-V4-Flash" },
-  { id: "blian_qwen37_plus", name: "Qwen3.7-Plus" },
-  { id: "blian_qwen36_plus", name: "Qwen3.6-Plus" },
-  { id: "blian_qwen35_plus", name: "Qwen3.5-Plus" },
-  { id: "vlm_huoshan_2_0_lite_thinking_vision", name: "豆包-2.0-Lite" },
-  { id: "vlm_huoshan_2_0_mini_thinking_vision", name: "豆包-2.0-Mini" },
-  { id: "moma_glm_5_2", name: "GLM-5.2" },
+  { id: "blian_qwen38_max", name: "Qwen3.8-Max", rate: 1.5 },
+  { id: "huoshan_deepseek_v4_1_flash", name: "DeepSeek-V4.1-Flash", rate: 1 },
+  { id: "huoshan_glm_5_3", name: "GLM-5.3", rate: 3.5 },
+  { id: "blian_qwen38_flash", name: "Qwen3.8-Flash", rate: 0.18 },
+  { id: "blian_deepseek_v4_pro", name: "DeepSeek-V4-Pro", rate: 2.5 },
+  { id: "blian_deepseek_v4_flash", name: "DeepSeek-V4-Flash", rate: 1 },
+  { id: "blian_qwen37_plus", name: "Qwen3.7-Plus", rate: 1.5 },
+  { id: "blian_qwen36_plus", name: "Qwen3.6-Plus", rate: 1 },
+  { id: "blian_qwen35_plus", name: "Qwen3.5-Plus", rate: 0.6 },
+  { id: "vlm_huoshan_2_0_lite_thinking_vision", name: "豆包-2.0-Lite", rate: 1 },
+  { id: "vlm_huoshan_2_0_mini_thinking_vision", name: "豆包-2.0-Mini", rate: 1 },
+  { id: "moma_glm_5_2", name: "GLM-5.2", rate: 1 },
   { id: "moma_kimi_k3_1_pro", name: "Kimi-K3.1-Pro" },
-  { id: "jiutian", name: "九天大模型" },
+  { id: "jiutian", name: "九天大模型", rate: 1 },
   { id: "Seedream-5.0-flash", name: "Seedream-5.0-flash", kind: "image" },
   { id: "Wan2.7-Image", name: "Wan2.7-Image", kind: "image" },
   { id: "Seedance-2.0", name: "Seedance2.0", kind: "video" },
@@ -34,6 +34,7 @@ const FALLBACK_MODELS = [
   { id: "happyhorse-1.1-r2v", name: "HappyHorse1.1 (r2v)", kind: "video" },
   { id: "wan3.0-video", name: "wan3.0-video", kind: "video" },
 ]
+const FALLBACK_RATE_BY_ID = new Map(FALLBACK_MODELS.map((model) => [model.id, model.rate]))
 
 function rateOf(tokenRatio) {
   const text = String(tokenRatio ?? "").replace(/[~≈～〜∼]/g, "").replace(/\s+/g, "").toLowerCase()
@@ -69,7 +70,14 @@ export function modelEntry({ id, name, apiId, supportsThinking = true, kind = "c
 
 export function fallbackModels() {
   const catalog = {}
-  for (const fallbackModel of FALLBACK_MODELS) catalog[fallbackModel.id] = modelEntry({ id: fallbackModel.id, name: fallbackModel.name })
+  for (const fallbackModel of FALLBACK_MODELS) {
+    catalog[fallbackModel.id] = modelEntry({
+      id: fallbackModel.id,
+      name: fallbackModel.name,
+      kind: fallbackModel.kind,
+      rate: fallbackModel.rate,
+    })
+  }
   return catalog
 }
 
@@ -84,7 +92,7 @@ export function fromAccountConfig(accountConfig) {
       apiId: modelItem.code,
       supportsThinking: modelItem.thinking !== false,
       kind: modelItem.kind || "chat",
-      rate: modelItem.rate,
+      rate: modelItem.rate ?? FALLBACK_RATE_BY_ID.get(modelCode),
       context: modelItem.context,
     })
   }
