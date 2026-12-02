@@ -73,11 +73,14 @@ test("浏览器登录：被 MCLOUD_DISABLE_CDP 关掉 → 说明是开关问题�
   }
 })
 
-test("models：登录后从 config/get 拿真实清单与能力位", async () => {
+test("models：登录后从 agent/list 与 config/get 拿清单、上下文与倍率", async () => {
   const models = await hooks.provider.models(undefined, { auth: { type: "api", key: TOKEN } })
   assert.ok(models["huoshan_deepseek_v4_1_flash"])
   assert.equal(models["huoshan_deepseek_v4_1_flash"].name, "DeepSeek-V4.1-Flash", "展示名用上游 description")
   assert.deepEqual(models["huoshan_deepseek_v4_1_flash"].variants, {}, "enableSetThinking:false 的模型不挂档位")
+  assert.equal(models["huoshan_deepseek_v4_1_flash"].rate, 0.8, "tokenRatio 要映射到倍率")
+  assert.equal(models["huoshan_deepseek_v4_1_flash"].limit.context, 40000, "maxInputLength 要映射到上下文")
+  assert.equal(models["blian_qwen38_max"].limit.context, 800000)
   assert.ok(models["blian_qwen38_max"].variants.high, "支持思考的模型要挂")
 })
 

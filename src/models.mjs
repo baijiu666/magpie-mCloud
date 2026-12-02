@@ -35,8 +35,16 @@ const FALLBACK_MODELS = [
   { id: "wan3.0-video", name: "wan3.0-video", kind: "video" },
 ]
 
-export function modelEntry({ id, name, apiId, supportsThinking = true, kind = "chat" }) {
+function rateOf(tokenRatio) {
+  const text = String(tokenRatio ?? "").replace(/[~≈～〜∼]/g, "").replace(/\s+/g, "").toLowerCase()
+  const match = /^x?([0-9]*\.?[0-9]+)x?$/.exec(text)
+  const value = match ? Number(match[1]) : NaN
+  return Number.isFinite(value) && value > 0 ? value : undefined
+}
+
+export function modelEntry({ id, name, apiId, supportsThinking = true, kind = "chat", rate, context }) {
   const isChat = kind === "chat"
+  const multiplier = rateOf(rate)
   return {
     id,
     name: name || id,
@@ -44,8 +52,9 @@ export function modelEntry({ id, name, apiId, supportsThinking = true, kind = "c
     api: { id: apiId || id, url: AI_BASE, npm: SDK_PACKAGE },
     status: "active",
     variants: isChat && supportsThinking ? THINK_VARIANTS : NO_VARIANTS,
+    ...(multiplier ? { rate: multiplier } : {}),
     cost: { input: 0, output: 0, cache: { read: 0, write: 0 } },
-    limit: { context: 0, output: 0 },
+    limit: { context: Number(context) || 0, output: 0 },
     modalities: isChat ? { input: ["text", "image"], output: ["text"] } : { input: ["text"], output: [kind] },
     capabilities: {
       temperature: isChat,
@@ -75,6 +84,8 @@ export function fromAccountConfig(accountConfig) {
       apiId: modelItem.code,
       supportsThinking: modelItem.thinking !== false,
       kind: modelItem.kind || "chat",
+      rate: modelItem.rate,
+      context: modelItem.context,
     })
   }
   return catalog

@@ -36,6 +36,7 @@ const DEFAULT_MODELS = [
     maxInputLength: 40000,
     enableSetThinking: false,
     enableNetworkSearch: true,
+    tokenRatio: "0.8x",
   },
   {
     modelType: "blian_qwen38_max",
@@ -116,6 +117,23 @@ export async function startFakeUpstream(opts = {}) {
     if (path === "/user/getUser") {
       responseObject.writeHead(200, { "content-type": "application/json" })
       return responseObject.end(JSON.stringify({ success: true, data: { userDomainId: "u-test-1" } }))
+    }
+    if (path === "/api/adapter/assistant/agent/list") {
+      responseObject.writeHead(200, { "content-type": "application/json" })
+      return responseObject.end(
+        JSON.stringify({
+          success: true,
+          data: {
+            agentList: [{
+              agentId: "lingxi",
+              modelList: (opts.models || (() => DEFAULT_MODELS))().map((modelItem) => ({
+                ...modelItem,
+                modelCode: modelItem.modelCode || modelItem.modelType,
+              })),
+            }],
+          },
+        }),
+      )
     }
     if (path === "/api/adapter/assistant/agent/config/get") {
       if (configGetDown) {

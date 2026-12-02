@@ -123,6 +123,18 @@ export async function postChat({
   return { res: httpResponse, body: requestBody }
 }
 
+export async function getAgentList({ authorization, userId, fetchImpl = fetch, signal } = {}) {
+  const response = await postJson(`${AI_BASE}/api/adapter/assistant/agent/list`, {
+    authorization,
+    body: { userId, sourceChannel: sourceChannel() },
+    version: "v1",
+    fetchImpl,
+    signal,
+  })
+  const agents = Array.isArray(response?.data?.agentList) ? response.data.agentList : []
+  return agents.find((agent) => agent?.agentId === "lingxi") || agents[0] || {}
+}
+
 export async function getAccountConfig({ authorization, userId, fetchImpl = fetch, signal } = {}) {
   const agentConfigResponse = await postJson(`${AI_BASE}/api/adapter/assistant/agent/config/get`, {
     authorization,

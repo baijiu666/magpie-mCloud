@@ -1,4 +1,4 @@
-import { UpstreamError, fetchUserId, getAccountConfig, switchModel } from "./api.mjs"
+import { UpstreamError, fetchUserId, getAccountConfig, getAgentList, switchModel } from "./api.mjs"
 
 const CACHE_TTL_MS = 5 * 60_000
 const HIGHEST_CACHE_ENTRIES = 200
@@ -52,8 +52,13 @@ export async function accountModels({ authorization, fetchImpl = fetch, signal }
   if (cachedModels) return cachedModels
 
   const userId = await ensureUserId({ authorization, fetchImpl, signal })
-  const accountConfig = await getAccountConfig({ authorization, userId, fetchImpl, signal })
-  const rawModelList = Array.isArray(accountConfig?.modelList) ? accountConfig.modelList : []
+  const [agentCatalog, accountConfig] = await Promise.all([
+    getAgentList({ authorization, userId, fetchImpl, signal }).catch(() => null),
+    getAccountConfig({ authorization, userId, fetchImpl, signal }),
+  ])
+  const rawModelList = Array.isArray(agentCatalog?.modelList)
+    ? agentCatalog.modelList
+    : (Array.isArray(accountConfig?.modelList) ? accountConfig.modelList : [])
   const chatModels = rawModelList
     .map((modelItem) => ({
       code: String(modelItem.modelCode || modelItem.modelType || modelItem.code || "").trim(),
@@ -62,6 +67,8 @@ export async function accountModels({ authorization, fetchImpl = fetch, signal }
       thinking: modelItem.enableSetThinking !== false,
       search: modelItem.enableNetworkSearch !== false,
       current: modelItem.defaultMode === 1,
+      rate: modelItem.tokenRatio,
+      context: modelItem.maxInputLength,
     }))
     .filter((modelItem) => modelItem.code)
   const imageModels = (Array.isArray(accountConfig?.imageModelInfoList) ? accountConfig.imageModelInfoList : [])

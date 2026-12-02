@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 0.1.14 — 2026-12-02
+
+- **模型目录改读 `agent/list`**：登录后从 `/api/adapter/assistant/agent/list` 取本号模型清单，`config/get` 补充图片/视频模型；不再只依赖 `config/get`。
+- **倍率自动发现**：`agent/list` 的 `tokenRatio` 映射到 magpie `rate`。当前个人账号所有模型 `tokenRatio` 都是 `null`，因此不显示倍率；有值时会自动显示。
+- **上下文自动发现**：`maxInputLength` 映射到 `limit.context`。实测 Qwen3.8 系列 800000，DeepSeek/GLM/Kimi/豆包 40000，九天 9000。
+
 ## 0.1.13 — 2026-12-01
 
 - **去掉旧接口兜底**：模型列表与切换只走新版 `/api/adapter/assistant/agent/*`，不再回退 `/api/outer/assistant/chat/config*`。
