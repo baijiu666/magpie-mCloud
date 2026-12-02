@@ -32,13 +32,18 @@ export function parseFrame(payload) {
   if (!text && typeof frameData.text === "string") text = frameData.text
 
   const copy = leadCopyText(frameData.leadCopy)
+  const outputCommand = String(
+    typeof frameData.outputCommand === "string"
+      ? frameData.outputCommand
+      : frameData.outputCommand?.command ?? "",
+  )
   const finished =
     flowResult.finishReason === "stop" || frameData.finishReason === "stop" || !!frameData.isTypeWriteEnd
 
   const card =
     !String(text).trim() &&
     !String(reasoning).trim() &&
-    (/^(036|021)$/.test(String(frameData.outputCommand?.command ?? "")) ||
+    (/^(036|021)$/.test(outputCommand) ||
       /推荐以下功能|为您推荐|为你推荐|功能推荐/.test(copy))
 
   return {
@@ -47,6 +52,7 @@ export function parseFrame(payload) {
     done: finished,
     card,
     copy,
+    outputCommand,
     model: typeof flowResult.modelType === "string" ? flowResult.modelType : "",
     error: meaningfulErrorMessage(flowResult.errorMessage),
     sessionId: frameData.sessionId,

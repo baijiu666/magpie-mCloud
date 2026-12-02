@@ -103,3 +103,56 @@ test("兼容包裹层 <tool_calls>", () => {
   const { calls } = extractToolCalls('<tool_calls><tool_call>{"name":"read","arguments":{"path":"a"}}</tool_call></tool_calls>', toolDeclarations)
   assert.equal(calls.length, 1)
 })
+
+test("参数校验：嵌套对象与数组的必填/类型也要查", () => {
+  const nestedTools = [
+    {
+      type: "function",
+      function: {
+        name: "update",
+        parameters: {
+          type: "object",
+          properties: {
+            config: {
+              type: "object",
+              properties: {
+                timeout: { type: "number" },
+                tags: { type: "array", items: { type: "string" } },
+              },
+              required: ["timeout"],
+            },
+          },
+          required: ["config"],
+        },
+      },
+    },
+  ]
+  assert.match(validateArguments('{"config":{}}', nestedTools, "update"), /config\.timeout/)
+  assert.match(validateArguments('{"config":{"timeout":"1"}}', nestedTools, "update"), /config\.timeout/)
+  assert.match(validateArguments('{"config":{"timeout":1,"tags":[1]}}', nestedTools, "update"), /tags\[0\]/)
+  assert.equal(validateArguments('{"config":{"timeout":1,"tags":["a"]}}', nestedTools, "update"), "")
+})
+
+test("兼容：tool_call 里的 invoke/parameter 标签", () => {
+  const { calls, text, rejected } = extractToolCalls(
+    '<tool_call><invoke name="read"><parameter name="path">a.txt</parameter></invoke></tool_call>',
+    toolDeclarations,
+  )
+  assert.equal(rejected.length, 0)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].name, "read")
+  assert.deepEqual(JSON.parse(calls[0].arguments), { path: "a.txt" })
+  assert.equal(text, "")
+})
+
+test("兼容：裸 invoke 标签与 tool_call 属性名", () => {
+  const directInvoke = extractToolCalls(
+    '先读文件\n<invoke name="read"><parameter name="path">b.txt</parameter></invoke>',
+    toolDeclarations,
+  )
+  assert.equal(directInvoke.calls.length, 1)
+  assert.equal(directInvoke.text, "先读文件")
+  const attributedCall = extractToolCalls('<tool_call name="read">{"path":"c.txt"}</tool_call>', toolDeclarations)
+  assert.equal(attributedCall.calls.length, 1)
+  assert.deepEqual(JSON.parse(attributedCall.calls[0].arguments), { path: "c.txt" })
+})

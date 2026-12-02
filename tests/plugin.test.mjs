@@ -258,3 +258,161 @@ test("package.json：入口、清单、图标与代码里那份一致", () => {
   assert.equal(pkg.magpie.icon, hooks.auth.icon, "插件卡与 provider 卡图标必须一致")
   assert.equal(pkg.magpie.maxConcurrency, hooks.auth.maxConcurrency)
 })
+
+test("端到端：切换未生效时返回错误，不把旧模型回答冒充新模型", async () => {
+  fakeUpstream.setChatHandler((_requestBody, _requestObject, responseObject) => {
+    responseObject.writeHead(200, { "content-type": "text/event-stream" })
+    responseObject.write(frame("旧模型回答", { modelType: "blian_qwen38_flash", finishReason: "stop" }))
+    responseObject.end()
+  })
+  const freshToken = basicToken({ phone: "13600136000", secret: "mismatch01" })
+  const loader = await loaderFor(freshToken)
+  const fetchResponse = await loader.fetch(`${loader.baseURL}/chat/completions`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ model: "huoshan_deepseek_v4_1_flash", stream: false, messages: [{ role: "user", content: "hi" }] }),
+  })
+  assert.equal(fetchResponse.status, 502)
+  const responseBody = await fetchResponse.json()
+  assert.match(responseBody.error.message, /模型切换未生效/)
+  assert.match(responseBody.error.message, /blian_qwen38_flash/)
+})
+
+test("tool_choice:none 时不把工具清单发给模型", async () => {
+  fakeUpstream.setChatHandler((_requestBody, _requestObject, responseObject) => {
+    responseObject.writeHead(200, { "content-type": "text/event-stream" })
+    responseObject.write(frame("好", { finishReason: "stop" }))
+    responseObject.end()
+  })
+  const freshToken = basicToken({ phone: "13500135000", secret: "nonetool1" })
+  const loader = await loaderFor(freshToken)
+  const fetchResponse = await loader.fetch(`${loader.baseURL}/chat/completions`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      model: "huoshan_deepseek_v4_1_flash",
+      stream: false,
+      tool_choice: "none",
+      messages: [{ role: "user", content: "hi" }],
+      tools: [{
+        type: "function",
+        function: { name: "read", description: "读文件", parameters: { type: "object", properties: {} } },
+      }],
+    }),
+  })
+  assert.equal(fetchResponse.status, 200)
+  const chatRequest = fakeUpstream.chats().at(-1)
+  assert.ok(!String(chatRequest.body.dialogueInput.prompt).includes("工具调用"))
+  assert.ok(!String(chatRequest.body.dialogueInput.prompt).includes("read"))
+})
+
+test("usage 的 prompt_tokens 包含对话正文，不只算系统提示", async () => {
+  fakeUpstream.setChatHandler((_requestBody, _requestObject, responseObject) => {
+    responseObject.writeHead(200, { "content-type": "text/event-stream" })
+    responseObject.write(frame("好", { finishReason: "stop" }))
+    responseObject.end()
+  })
+  const freshToken = basicToken({ phone: "13500135001", secret: "usage0001" })
+  const loader = await loaderFor(freshToken)
+  const longMessage = "字".repeat(1000)
+  const fetchResponse = await loader.fetch(`${loader.baseURL}/chat/completions`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ model: "huoshan_deepseek_v4_1_flash", stream: false, messages: [{ role: "user", content: longMessage }] }),
+  })
+  const responseBody = await fetchResponse.json()
+  assert.ok(responseBody.usage.prompt_tokens >= 1000)
+})
+
+test("images/generations 的 n=1 不再返回两张图", async () => {
+  fakeUpstream.setChatHandler((_requestBody, _requestObject, responseObject) => {
+    responseObject.writeHead(200, { "content-type": "text/event-stream" })
+    responseObject.write(
+      `data: ${JSON.stringify({
+        success: true,
+        data: {
+          sessionId: "s-image-count",
+          flowResult: {
+            fileList: [
+              { fileId: "f1", name: "one.png", category: "image", content: "https://example.test/one.png" },
+              { fileId: "f2", name: "two.png", category: "image", content: "https://example.test/two.png" },
+            ],
+          },
+        },
+      })}\n\n`,
+    )
+    responseObject.end()
+  })
+  const freshToken = basicToken({ phone: "13500135002", secret: "imagecount" })
+  const loader = await loaderFor(freshToken)
+  const fetchResponse = await loader.fetch(`${loader.baseURL}/images/generations`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ prompt: "画一只猫", n: 1 }),
+  })
+  assert.equal(fetchResponse.status, 200)
+  const responseBody = await fetchResponse.json()
+  assert.equal(responseBody.data.length, 1)
+})
+
+test("长工具结果使用账号上下文预算，不再固定 14000 截断任务", async () => {
+  fakeUpstream.setChatHandler((_requestBody, _requestObject, responseObject) => {
+    responseObject.writeHead(200, { "content-type": "text/event-stream" })
+    responseObject.write(frame("好", { finishReason: "stop" }))
+    responseObject.end()
+  })
+  const freshToken = basicToken({ phone: "13500135003", secret: "budget001" })
+  const loader = await loaderFor(freshToken)
+  const toolResult = "x".repeat(30000)
+  const fetchResponse = await loader.fetch(`${loader.baseURL}/chat/completions`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      model: "huoshan_deepseek_v4_1_flash",
+      stream: false,
+      messages: [
+        { role: "user", content: "读取大文件并总结第一行" },
+        { role: "assistant", content: null, tool_calls: [{ id: "c1", function: { name: "read", arguments: "{}" } }] },
+        { role: "tool", tool_call_id: "c1", name: "read", content: toolResult },
+      ],
+    }),
+  })
+  assert.equal(fetchResponse.status, 200)
+  const dialogueText = String(fakeUpstream.chats().at(-1).body.dialogueInput.dialogue)
+  assert.ok(dialogueText.length > 14000)
+  assert.ok(dialogueText.length <= 28000)
+  assert.ok(dialogueText.includes("读取大文件并总结第一行"))
+  assert.match(dialogueText, /内容已截断/)
+})
+
+test("流式：卡片输出返回 error 帧，不再空正文 + stop", async () => {
+  fakeUpstream.setChatHandler((_requestBody, _requestObject, responseObject) => {
+    responseObject.writeHead(200, { "content-type": "text/event-stream" })
+    responseObject.write(
+      `data: ${JSON.stringify({
+        success: true,
+        data: {
+          flowResult: { outContent: "", finishReason: "stop" },
+          outputCommand: { command: "036" },
+        },
+      })}\n\n`,
+    )
+    responseObject.end()
+  })
+  const freshToken = basicToken({ phone: "13500135004", secret: "cardcase1" })
+  const loader = await loaderFor(freshToken)
+  const fetchResponse = await loader.fetch(`${loader.baseURL}/chat/completions`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ model: "huoshan_deepseek_v4_1_flash", stream: true, messages: [{ role: "user", content: "hi" }] }),
+  })
+  const rawText = await fetchResponse.text()
+  assert.match(rawText, /功能推荐卡片/)
+  const sseEvents = rawText
+    .split("\n\n")
+    .filter((sseLine) => sseLine.startsWith("data: ") && !sseLine.includes("[DONE]"))
+    .map((sseLine) => JSON.parse(sseLine.slice(6)))
+  assert.ok(sseEvents.some((sseEvent) => sseEvent.error))
+  const finishReason = sseEvents.map((sseEvent) => sseEvent.choices?.[0]?.finish_reason).filter(Boolean).at(-1)
+  assert.notEqual(finishReason, "stop")
+})

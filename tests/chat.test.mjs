@@ -259,3 +259,60 @@ test("取消：AbortSignal 一 abort，请求就断", async () => {
   setTimeout(() => abortController.abort(), 30)
   await assert.rejects(turnPromise)
 })
+
+test("功能推荐卡片：不再返回空正文 + stop，改为明确错误", async () => {
+  sse((_requestBody, _requestObject, responseObject) => {
+    responseObject.write(
+      `data: ${JSON.stringify({
+        success: true,
+        data: {
+          flowResult: { outContent: "", finishReason: "stop" },
+          outputCommand: { command: "036" },
+        },
+      })}\n\n`,
+    )
+  })
+  const turnResult = await runTurn({ authorization: TOKEN, userId: "u1", messages: USER_MESSAGES })
+  assert.equal(turnResult.error, "上游返回功能推荐卡片，没有回答正文")
+  assert.equal(turnResult.card, true)
+})
+
+test("空流：只重试一次，最终返回明确错误", async () => {
+  let requestCount = 0
+  sse((_requestBody, _requestObject, responseObject) => {
+    requestCount++
+    responseObject.write(frame("", { finishReason: "stop" }))
+  })
+  const turnResult = await runTurn({ authorization: TOKEN, userId: "u1", messages: USER_MESSAGES })
+  assert.equal(requestCount, 2, "初次请求 + 1 次重试")
+  assert.equal(turnResult.error, "上游没有返回正文")
+})
+
+test("工具参数被拒：回灌一次原因，仍失败就报错", async () => {
+  const toolDeclarations = [
+    {
+      type: "function",
+      function: {
+        name: "read",
+        description: "读文件",
+        parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+      },
+    },
+  ]
+  let requestCount = 0
+  sse((_requestBody, _requestObject, responseObject) => {
+    requestCount++
+    responseObject.write(
+      frame('<tool_call>{"name":"read","arguments":{"path":123}}</tool_call>', { finishReason: "stop" }),
+    )
+  })
+  const turnResult = await runTurn({
+    authorization: TOKEN,
+    userId: "u1",
+    messages: USER_MESSAGES,
+    tools: toolDeclarations,
+  })
+  assert.equal(requestCount, 2, "只回灌一次，不无限重试")
+  assert.match(turnResult.error, /工具调用被拒绝/)
+  assert.match(turnResult.error, /path/)
+})

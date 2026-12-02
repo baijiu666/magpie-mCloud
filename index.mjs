@@ -14,6 +14,7 @@ import { accountLabel, isExpired, maskPhone, normalizeCredential } from "./src/c
 import { CODES, errorResponse, jsonError, notImplemented, signInRequired } from "./src/errors.mjs"
 import { ICON } from "./src/icon.mjs"
 import { PROVIDER, PROVIDER_NAME, fallbackModels, fromAccountConfig } from "./src/models.mjs"
+import { DEFAULT_BUDGET } from "./src/prompt.mjs"
 import { formatTokens, readTokenBenefit } from "./src/usage.mjs"
 import { ATTACH, dataUrlToBuffer, imageUrlOf, uploadName, uploadToCloud } from "./src/upload.mjs"
 
@@ -146,15 +147,23 @@ function successFrom(loginResult) {
   }
 }
 
-async function modelSupportsThinking({ authorization, modelType, signal }) {
-  if (!modelType) return true
+async function modelSettings({ authorization, modelType, signal }) {
+  if (!modelType) return { thinking: true, context: 0 }
   const catalog = await accountModels({ authorization, signal }).catch(() => [])
   const matchingModel = catalog.find((modelEntry) => modelEntry.code === modelType)
-  return matchingModel ? matchingModel.thinking !== false : true
+  return {
+    thinking: matchingModel ? matchingModel.thinking !== false : true,
+    context: Number(matchingModel?.context) || 0,
+  }
+}
+
+function dialogueBudgetFor(contextLimit) {
+  if (!Number.isFinite(contextLimit) || contextLimit <= 0) return DEFAULT_BUDGET
+  return Math.max(5000, Math.min(60000, Math.floor(contextLimit * 0.7)))
 }
 
 function usageOf(turnResult) {
-  const promptTokens = estimateTokens(turnResult.promptText)
+  const promptTokens = estimateTokens(turnResult.dialogueText) + estimateTokens(turnResult.promptText)
   const completionTokens = estimateTokens(turnResult.text) + estimateTokens(turnResult.reasoning)
   return {
     prompt_tokens: promptTokens,
@@ -163,8 +172,30 @@ function usageOf(turnResult) {
   }
 }
 
-function turnErrorResponse(turnResult) {
-  return errorResponse({ message: turnResult.error, code: turnResult.code, status: turnResult.status || 502 })
+function turnFailure(turnResult, requestedModel) {
+  if (turnResult.error) {
+    return {
+      message: turnResult.error,
+      code: turnResult.code || CODES.upstreamError,
+      status: turnResult.status || 502,
+    }
+  }
+  const actualModel = String(turnResult.model || "").trim()
+  if (requestedModel && actualModel && actualModel !== requestedModel) {
+    return {
+      message: `模型切换未生效：请求 ${requestedModel}，上游实际 ${actualModel}`,
+      code: CODES.upstreamError,
+      status: 502,
+    }
+  }
+  if (turnResult.card) {
+    return {
+      message: "上游返回功能推荐卡片，没有回答正文",
+      code: CODES.upstreamError,
+      status: 502,
+    }
+  }
+  return null
 }
 
 function attachmentFailure(attachmentError) {
@@ -297,6 +328,7 @@ export const LingxiPlugin = async () => {
               }
               const prompt = String(imageBody.prompt || "").trim()
               if (!prompt) return jsonError(400, "images/generations 需要非空的 prompt", CODES.invalidRequest)
+              const requestedImageCount = Math.max(1, Math.min(4, Number(imageBody.n) || 1))
               try {
                 const userId = await ensureUserId({ authorization: credential.authorization })
                 const generated = await generateImages({
@@ -307,7 +339,7 @@ export const LingxiPlugin = async () => {
                 })
                 return Response.json({
                   created: generated.created,
-                  data: generated.data.map((imageItem) => ({
+                  data: generated.data.slice(0, requestedImageCount).map((imageItem) => ({
                     url: imageItem.url,
                     revised_prompt: prompt,
                   })),
@@ -334,7 +366,9 @@ export const LingxiPlugin = async () => {
 
             const wantsStream = parsedBody.stream !== false
             const modelId = String(parsedBody.model ?? "")
-            const tools = Array.isArray(parsedBody.tools) ? parsedBody.tools : []
+            const tools = parsedBody.tool_choice === "none"
+              ? []
+              : (Array.isArray(parsedBody.tools) ? parsedBody.tools : [])
 
             const abortController = new AbortController()
             const outerSignal = init?.signal ?? (reqInput instanceof Request ? reqInput.signal : undefined)
@@ -390,6 +424,11 @@ export const LingxiPlugin = async () => {
                   signal: abortController.signal,
                 })
               }
+              const settings = await modelSettings({
+                authorization: credential.authorization,
+                modelType: resolvedModelType,
+                signal: abortController.signal,
+              })
               return runTurn({
                 authorization: credential.authorization,
                 userId,
@@ -400,11 +439,8 @@ export const LingxiPlugin = async () => {
                   .filter((messageEntry) => messageEntry?.role === "system")
                   .map((messageEntry) => String(messageEntry.content ?? ""))
                   .join("\n\n"),
-                thinking: await modelSupportsThinking({
-                  authorization: credential.authorization,
-                  modelType: resolvedModelType,
-                  signal: abortController.signal,
-                }),
+                thinking: settings.thinking,
+                budget: dialogueBudgetFor(settings.context),
                 webSearch: true,
                 signal: abortController.signal,
                 ...hooks,
@@ -419,19 +455,13 @@ export const LingxiPlugin = async () => {
             if (!wantsStream) {
               try {
                 const turnResult = await callTurn({})
-                if (turnResult.error) return turnErrorResponse(turnResult)
-                if (turnResult.card && !turnResult.text) {
-                  return jsonError(
-                    502,
-                    "上游返回功能推荐卡片，没有回答正文",
-                    CODES.upstreamError,
-                  )
-                }
+                const failure = turnFailure(turnResult, resolvedModelType)
+                if (failure) return jsonError(failure.status, failure.message, failure.code)
                 return Response.json({
                   id: `chatcmpl-${crypto.randomUUID()}`,
                   object: "chat.completion",
                   created: Math.floor(Date.now() / 1000),
-                  model: modelId || turnResult.model,
+                  model: turnResult.model || modelId,
                   choices: [
                     {
                       index: 0,
@@ -489,9 +519,10 @@ export const LingxiPlugin = async () => {
                     onDelta: (textDelta) => chunk({ content: textDelta }),
                     onReasoning: (reasoningDelta) => chunk({ reasoning_content: reasoningDelta }),
                   })
-                  if (turnResult.error) {
-                    const errorPayload = await turnErrorResponse(turnResult).json().catch(() => ({
-                      error: { message: turnResult.error },
+                  const failure = turnFailure(turnResult, resolvedModelType)
+                  if (failure) {
+                    const errorPayload = await errorResponse(failure).json().catch(() => ({
+                      error: { message: failure.message },
                     }))
                     send(errorPayload)
                   } else {
@@ -513,7 +544,7 @@ export const LingxiPlugin = async () => {
                     id: messageId,
                     object: "chat.completion.chunk",
                     created,
-                    model: modelId,
+                    model: turnResult.model || modelId,
                     choices: [],
                     usage: usageOf(turnResult),
                   })

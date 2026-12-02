@@ -41,6 +41,7 @@ export function createMarkerSplitter({ enabled = true } = {}) {
   const isMarkerPrefix = (tailText) =>
     MARKER_OPEN.startsWith(tailText) ||
     "<tool_calls>".startsWith(tailText) ||
+    "<invoke".startsWith(tailText) ||
     "<｜".startsWith(tailText)
 
   return {
@@ -53,13 +54,10 @@ export function createMarkerSplitter({ enabled = true } = {}) {
         return deltaText
       }
       if (markerIndex < 0) {
-        const openMarkerIndex = fullText.indexOf(MARKER_OPEN)
-        const wrapperMarkerIndex = fullText.indexOf("<tool_calls>")
-        if (openMarkerIndex >= 0 || wrapperMarkerIndex >= 0)
-          markerIndex =
-            openMarkerIndex >= 0 && (wrapperMarkerIndex < 0 || openMarkerIndex < wrapperMarkerIndex)
-              ? openMarkerIndex
-              : wrapperMarkerIndex
+        const markerCandidates = [MARKER_OPEN, "<tool_calls>", "<invoke"]
+          .map((markerText) => fullText.indexOf(markerText))
+          .filter((candidateIndex) => candidateIndex >= 0)
+        if (markerCandidates.length > 0) markerIndex = Math.min(...markerCandidates)
       }
       let safeEnd = markerIndex >= 0 ? markerIndex : fullText.length
       if (markerIndex < 0) {
@@ -88,63 +86,171 @@ export function createMarkerSplitter({ enabled = true } = {}) {
   }
 }
 
+function attributeOf(attributes, name) {
+  if (!attributes) return ""
+  const pattern = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i")
+  const match = pattern.exec(attributes)
+  return match ? (match[1] ?? match[2] ?? "") : ""
+}
+
+function parsedJsonObject(text) {
+  const sourceText = String(text || "").trim()
+  try {
+    const parsedValue = JSON.parse(sourceText)
+    return parsedValue && typeof parsedValue === "object" && !Array.isArray(parsedValue) ? parsedValue : null
+  } catch {
+    const innerJson = sourceText.match(/\{[\s\S]*\}/)
+    if (!innerJson) return null
+    try {
+      const parsedValue = JSON.parse(innerJson[0])
+      return parsedValue && typeof parsedValue === "object" && !Array.isArray(parsedValue) ? parsedValue : null
+    } catch {
+      return null
+    }
+  }
+}
+
+function parameterValue(text) {
+  const sourceText = String(text ?? "").trim()
+  if (!sourceText) return ""
+  if (/^(?:\{|\[|true$|false$|null$|-?\d)/.test(sourceText)) {
+    try {
+      return JSON.parse(sourceText)
+    } catch {}
+  }
+  return sourceText
+}
+
 export function extractToolCalls(text, tools) {
   const sourceText = String(text ?? "")
   const availableToolNames = new Set(
     (tools || []).map((toolDefinition) => (toolDefinition?.function || toolDefinition || {}).name).filter(Boolean),
   )
-  if (!availableToolNames.size || !sourceText.includes("<tool_call"))
+  if (!availableToolNames.size || (!sourceText.includes("<tool_call") && !sourceText.includes("<invoke")))
     return { calls: [], text: sourceText.replace(WRAPPER_RE, ""), rejected: [] }
 
   const calls = []
   const rejected = []
-  const strippedText = sourceText.replace(WRAPPER_RE, "")
 
-  const callPattern = /<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/g
-  let patternMatch
-  while ((patternMatch = callPattern.exec(strippedText))) {
-    const markerBody = patternMatch[1].trim()
-    let parsedCall = null
-    try {
-      parsedCall = JSON.parse(markerBody)
-    } catch {
-      const innerJson = markerBody.match(/\{[\s\S]*\}/)
-      if (innerJson) {
-        try {
-          parsedCall = JSON.parse(innerJson[0])
-        } catch {}
-      }
+  const addCall = (toolName, argumentValue) => {
+    const resolvedName = String(toolName || "").trim()
+    if (!availableToolNames.has(resolvedName)) {
+      rejected.push(`${resolvedName || "(无名)"} 不在客户端声明的工具里`)
+      return
     }
-    if (!parsedCall || typeof parsedCall !== "object") {
-      rejected.push(markerBody.slice(0, 120))
-      continue
-    }
-    const toolName = String(parsedCall.name || parsedCall.tool || parsedCall.function?.name || "")
-    const argumentValue =
-      parsedCall.arguments ?? parsedCall.args ?? parsedCall.parameters ?? parsedCall.function?.arguments ?? {}
-    if (!availableToolNames.has(toolName)) {
-      rejected.push(`${toolName || "(无名)"} 不在客户端声明的工具里`)
-      continue
-    }
-    const argumentsJson = typeof argumentValue === "string" ? argumentValue : JSON.stringify(argumentValue)
-    const argumentError = validateArguments(argumentsJson, tools, toolName)
+    const argumentsJson = typeof argumentValue === "string" ? argumentValue : JSON.stringify(argumentValue ?? {})
+    const argumentError = validateArguments(argumentsJson, tools, resolvedName)
     if (argumentError) {
-      rejected.push(`${toolName}：${argumentError}`)
-      continue
+      rejected.push(`${resolvedName}：${argumentError}`)
+      return
     }
     calls.push({
       id: `call_${calls.length + 1}_${Math.random().toString(36).slice(2, 8)}`,
-      name: toolName,
+      name: resolvedName,
       arguments: argumentsJson,
     })
   }
 
-  const remainingText = strippedText
-    .replace(/<tool_call>[\s\S]*?<\/tool_call>/g, "")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim()
+  const parseInvoke = (attributes, body, fallbackName = "") => {
+    const toolName = attributeOf(attributes, "name") || fallbackName
+    const argumentsObject = {}
+    let parameterCount = 0
+    const parameterPattern = /<parameter(\s[^>]*)?>\s*([\s\S]*?)\s*<\/parameter>/g
+    let parameterMatch
+    while ((parameterMatch = parameterPattern.exec(body))) {
+      const parameterName = attributeOf(parameterMatch[1], "name")
+      if (!parameterName) continue
+      argumentsObject[parameterName] = parameterValue(parameterMatch[2])
+      parameterCount++
+    }
+    if (parameterCount > 0) {
+      addCall(toolName, argumentsObject)
+      return
+    }
+    const parsedValue = parsedJsonObject(body)
+    if (parsedValue) {
+      const argumentValue = parsedValue.arguments ?? parsedValue.args ?? parsedValue.parameters ?? parsedValue
+      addCall(toolName || parsedValue.name || parsedValue.tool, argumentValue)
+      return
+    }
+    rejected.push(`${toolName || "(无名)"}：工具调用内容无法解析`)
+  }
 
-  return { calls, text: remainingText, rejected }
+  let remainingText = sourceText.replace(WRAPPER_RE, "")
+  remainingText = remainingText.replace(/<tool_call(\s[^>]*)?>\s*([\s\S]*?)\s*<\/tool_call>/g, (_fullMatch, attributes, body) => {
+    const attributeName = attributeOf(attributes, "name")
+    if (/<invoke\b/i.test(body)) {
+      const invokePattern = /<invoke(\s[^>]*)?>\s*([\s\S]*?)\s*<\/invoke>/g
+      let invokeMatch
+      while ((invokeMatch = invokePattern.exec(body))) {
+        parseInvoke(invokeMatch[1], invokeMatch[2], attributeName)
+      }
+      return ""
+    }
+    const parsedValue = parsedJsonObject(body)
+    if (!parsedValue) {
+      rejected.push(String(body || "").trim().slice(0, 120))
+      return ""
+    }
+    const toolName = parsedValue.name || parsedValue.tool || parsedValue.function?.name || attributeName
+    const argumentValue =
+      parsedValue.arguments ?? parsedValue.args ?? parsedValue.parameters ?? parsedValue.function?.arguments ?? parsedValue
+    addCall(toolName, argumentValue)
+    return ""
+  })
+
+  remainingText = remainingText.replace(/<invoke(\s[^>]*)?>\s*([\s\S]*?)\s*<\/invoke>/g, (_fullMatch, attributes, body) => {
+    parseInvoke(attributes, body)
+    return ""
+  })
+
+  return {
+    calls,
+    text: remainingText.replace(/\n{3,}/g, "\n\n").trim(),
+    rejected,
+  }
+}
+
+function actualTypeOf(value) {
+  if (Array.isArray(value)) return "array"
+  if (value === null) return "null"
+  return typeof value
+}
+
+function validateValue(value, schema, path) {
+  if (!schema || typeof schema !== "object" || value === undefined) return ""
+  const declaredType = schema.type ? String(schema.type) : ""
+  const actualType = actualTypeOf(value)
+  if (declaredType) {
+    const typeMatches =
+      declaredType === actualType ||
+      (declaredType === "number" && actualType === "number") ||
+      (declaredType === "integer" && actualType === "number" && Number.isInteger(value)) ||
+      (declaredType === "object" && actualType === "object") ||
+      (declaredType === "string" && actualType === "string")
+    if (!typeMatches) {
+      const label = path || "参数"
+      return `参数 ${label} 应为 ${declaredType}，实际是 ${actualType}`
+    }
+  }
+  if (actualType === "object" && schema.properties) {
+    for (const requiredKey of schema.required || []) {
+      if (value[requiredKey] === undefined) {
+        return `缺少必填参数 ${path ? `${path}.${requiredKey}` : requiredKey}`
+      }
+    }
+    for (const [propertyKey, propertySchema] of Object.entries(schema.properties)) {
+      const propertyError = validateValue(value[propertyKey], propertySchema, path ? `${path}.${propertyKey}` : propertyKey)
+      if (propertyError) return propertyError
+    }
+  }
+  if (actualType === "array" && schema.items) {
+    for (let itemIndex = 0; itemIndex < value.length; itemIndex++) {
+      const itemError = validateValue(value[itemIndex], schema.items, `${path}[${itemIndex}]`)
+      if (itemError) return itemError
+    }
+  }
+  return ""
 }
 
 export function validateArguments(argsJson, tools, name) {
@@ -162,25 +268,5 @@ export function validateArguments(argsJson, tools, name) {
   )
   const parameterSchema = (toolDefinition?.function || toolDefinition || {}).parameters
   if (!parameterSchema || typeof parameterSchema !== "object") return ""
-
-  for (const requiredKey of parameterSchema.required || []) {
-    if (argumentObject[requiredKey] === undefined) return `缺少必填参数 ${requiredKey}`
-  }
-  for (const [propertyKey, propertySchema] of Object.entries(parameterSchema.properties || {})) {
-    if (argumentObject[propertyKey] === undefined || !propertySchema || !propertySchema.type) continue
-    const declaredType = String(propertySchema.type)
-    const actualType = Array.isArray(argumentObject[propertyKey])
-      ? "array"
-      : argumentObject[propertyKey] === null
-        ? "null"
-        : typeof argumentObject[propertyKey]
-    const typeMatches =
-      declaredType === actualType ||
-      (declaredType === "number" && actualType === "number") ||
-      (declaredType === "integer" && actualType === "number" && Number.isInteger(argumentObject[propertyKey])) ||
-      (declaredType === "object" && actualType === "object") ||
-      (declaredType === "string" && actualType === "string")
-    if (!typeMatches) return `参数 ${propertyKey} 应为 ${declaredType}，实际是 ${actualType}`
-  }
-  return ""
+  return validateValue(argumentObject, parameterSchema, "")
 }

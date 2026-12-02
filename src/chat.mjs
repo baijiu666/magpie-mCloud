@@ -64,12 +64,13 @@ export async function runTurn(opts) {
 
   let budget = Number(opts.budget) || DEFAULT_BUDGET
   let reminderUsed = false
+  let reminderText = ""
   let emptyRetryCount = 0
   const maxRetry = 2
 
   for (let attempt = 0; ; attempt++) {
     const dialogue = buildDialogue(messages, { budget })
-    const promptText = buildSystemPrompt({ system, tools }) + (reminderUsed ? `\n\n${TOOL_CALL_REMINDER}` : "")
+    const promptText = buildSystemPrompt({ system, tools }) + (reminderText ? `\n\n${reminderText}` : "")
     const { res: upstreamResponse } = await postChat({
       authorization,
       userId,
@@ -101,6 +102,7 @@ export async function runTurn(opts) {
     let model = ""
     let emitted = false
     let card = false
+    let nonAnswerCommand = ""
     let heldOutput = ""
 
     const flushHeldOutput = () => {
@@ -119,6 +121,7 @@ export async function runTurn(opts) {
       }
       if (frame.model) model = frame.model
       if (frame.card) card = true
+      if (frame.outputCommand && frame.outputCommand !== "000") nonAnswerCommand = frame.outputCommand
       if (frame.reasoning && !error) {
         reasoning = appendDelta(reasoning, frame.reasoning)
         onReasoning(frame.reasoning)
@@ -153,16 +156,24 @@ export async function runTurn(opts) {
       !error &&
       tools.length > 0 &&
       calls.length === 0 &&
+      rejected.length === 0 &&
       !reminderUsed &&
       !emitted &&
       (heldOutput === "" || heldLooksBroken || !text.trim())
 
-    if (needsReminder) {
+    if (!error && tools.length > 0 && calls.length === 0 && rejected.length > 0 && !reminderUsed) {
       reminderUsed = true
+      reminderText = `上一轮工具调用被拒绝：${rejected.join("；")}。请修正参数后只输出一次合法的 <tool_call> 标记。`
       continue
     }
 
-    if (!error && !emitted && !text.trim() && calls.length === 0 && emptyRetryCount < 2) {
+    if (needsReminder) {
+      reminderUsed = true
+      reminderText = TOOL_CALL_REMINDER
+      continue
+    }
+
+    if (!error && !emitted && !text.trim() && calls.length === 0 && rejected.length === 0 && emptyRetryCount < 1) {
       emptyRetryCount++
       await sleepBeforeEmptyRetry(emptyRetryCount)
       continue
@@ -170,17 +181,33 @@ export async function runTurn(opts) {
 
     if (holdsToolOutput) flushHeldOutput()
 
+    let finalError = error
+    if (!finalError && card && !text.trim() && calls.length === 0) {
+      finalError = "上游返回功能推荐卡片，没有回答正文"
+    }
+    if (!finalError && nonAnswerCommand && !text.trim() && calls.length === 0) {
+      finalError = `上游返回非回答指令（${nonAnswerCommand}），没有正文`
+    }
+    if (!finalError && rejected.length > 0 && calls.length === 0 && !text.trim()) {
+      finalError = `工具调用被拒绝：${rejected.join("；")}`
+    }
+    if (!finalError && !text.trim() && calls.length === 0 && !reasoning.trim()) {
+      finalError = "上游没有返回正文"
+    }
+
     return {
       text,
       reasoning,
-      toolCalls: error ? [] : calls,
+      toolCalls: finalError ? [] : calls,
       model,
-      error,
-      code,
+      error: finalError,
+      code: finalError ? code : "",
       card: card && !text.trim(),
+      nonAnswerCommand,
       rejected,
       budget,
       promptText,
+      dialogueText: dialogue,
     }
   }
 }

@@ -52,10 +52,39 @@ function joinedLengthOf(renderedEntries) {
   return characterCount + MESSAGE_SEPARATOR.length * (renderedEntries.length - 1)
 }
 
+function truncatedText(text, maxLength) {
+  if (text.length <= maxLength) return text
+  const marker = "\n…[内容已截断]…\n"
+  const availableLength = Math.max(0, maxLength - marker.length)
+  const headLength = Math.ceil(availableLength * 0.6)
+  const tailLength = Math.max(0, availableLength - headLength)
+  return `${text.slice(0, headLength)}${marker}${tailLength ? text.slice(-tailLength) : ""}`
+}
+
+function fitEntriesToBudget(entries, budget) {
+  const fittedEntries = entries.map((renderedEntry) => ({ ...renderedEntry }))
+  for (let trimAttempt = 0; trimAttempt < 12; trimAttempt++) {
+    const totalLength = joinedLengthOf(fittedEntries)
+    if (totalLength <= budget) break
+    const largestEntry = fittedEntries
+      .filter((renderedEntry) => renderedEntry.messageText.length > 200)
+      .sort((leftEntry, rightEntry) => rightEntry.messageText.length - leftEntry.messageText.length)[0]
+    if (!largestEntry) break
+    const targetLength = Math.max(200, largestEntry.messageText.length - (totalLength - budget) - 8)
+    if (targetLength >= largestEntry.messageText.length) break
+    largestEntry.messageText = truncatedText(largestEntry.messageText, targetLength)
+  }
+  return fittedEntries
+}
+
 export function buildDialogue(messages, { budget = DEFAULT_BUDGET } = {}) {
+  const characterBudget = Math.max(1, Number(budget) || DEFAULT_BUDGET)
   const messageList = (Array.isArray(messages) ? messages : []).filter(
     (messageRecord) => messageRecord && messageRecord.role && messageRecord.role !== "system",
   )
+  const firstUserIndex = messageList.findIndex((messageRecord) => messageRecord.role === "user")
+  const lastRealUserIndex = messageList.findLastIndex((messageRecord) => messageRecord.role === "user")
+  const originalLastMessageIndex = messageList.length - 1
   const lastMessage = messageList.at(-1)
   if (lastMessage?.role === "tool" || lastMessage?.role === "function") {
     messageList.push({ role: "user", content: "请根据上面的工具结果回答我。" })
@@ -66,41 +95,31 @@ export function buildDialogue(messages, { budget = DEFAULT_BUDGET } = {}) {
     .filter((renderedEntry) => renderedEntry.messageText)
   if (!renderedEntries.length) return ""
 
-  const lastUserIndex = messageList.findLastIndex((messageRecord) => messageRecord.role === "user")
-  const lastUserPosition = renderedEntries.findIndex(
-    (renderedEntry) => renderedEntry.messageIndex === lastUserIndex,
+  const requiredMessageIndexes = new Set([
+    firstUserIndex,
+    lastRealUserIndex,
+    originalLastMessageIndex,
+    messageList.length - 1,
+  ])
+  const requiredEntries = renderedEntries.filter((renderedEntry) =>
+    requiredMessageIndexes.has(renderedEntry.messageIndex),
   )
-  const keptEntries = renderedEntries.slice()
-  let totalLength = joinedLengthOf(keptEntries)
-  let firstKeptPosition = 0
-  const lastDroppablePosition = lastUserPosition >= 0 ? lastUserPosition - 1 : keptEntries.length - 2
-  while (keptEntries.length > 2 && totalLength > budget && firstKeptPosition <= lastDroppablePosition) {
-    totalLength -= keptEntries[0].messageText.length + MESSAGE_SEPARATOR.length
-    keptEntries.shift()
-    firstKeptPosition++
+  const requiredIndexSet = new Set(requiredEntries.map((renderedEntry) => renderedEntry.messageIndex))
+  const selectedEntries = requiredEntries.slice()
+  let selectedLength = joinedLengthOf(selectedEntries)
+
+  for (let entryPosition = renderedEntries.length - 1; entryPosition >= 0; entryPosition--) {
+    const renderedEntry = renderedEntries[entryPosition]
+    if (requiredIndexSet.has(renderedEntry.messageIndex)) continue
+    const addedLength = renderedEntry.messageText.length + (selectedEntries.length ? MESSAGE_SEPARATOR.length : 0)
+    if (selectedLength + addedLength > characterBudget) continue
+    selectedEntries.push(renderedEntry)
+    selectedLength += addedLength
   }
 
-  const keptText = keptEntries.map((renderedEntry) => renderedEntry.messageText).join(MESSAGE_SEPARATOR)
-  if (totalLength <= budget) return keptText
-
-  const lastUserEntryPosition = keptEntries.findIndex(
-    (renderedEntry) => renderedEntry.messageIndex === lastUserIndex,
-  )
-  if (lastUserEntryPosition < 0) return keptText.slice(-budget)
-
-  const lastUserText = keptEntries[lastUserEntryPosition].messageText
-  if (lastUserText.length >= budget) return lastUserText
-
-  const prefixEntries = keptEntries.slice(0, lastUserEntryPosition)
-  const userStart = prefixEntries.length ? joinedLengthOf(prefixEntries) + MESSAGE_SEPARATOR.length : 0
-  const userEnd = userStart + lastUserText.length
-  const overflow = totalLength - budget
-  const prefixCut = Math.min(overflow, userStart)
-  const trimmedText = keptText.slice(prefixCut)
-  const remainingOverflow = overflow - prefixCut
-  if (remainingOverflow <= 0) return trimmedText
-  const userEndAfterCut = userEnd - prefixCut
-  return trimmedText.slice(0, Math.max(userEndAfterCut, trimmedText.length - remainingOverflow))
+  selectedEntries.sort((leftEntry, rightEntry) => leftEntry.messageIndex - rightEntry.messageIndex)
+  const fittedEntries = fitEntriesToBudget(selectedEntries, characterBudget)
+  return fittedEntries.map((renderedEntry) => renderedEntry.messageText).join(MESSAGE_SEPARATOR)
 }
 
 export function buildSystemPrompt({ system = "", tools = [] } = {}) {
