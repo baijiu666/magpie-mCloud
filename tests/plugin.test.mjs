@@ -155,6 +155,30 @@ test("端到端：流式请求 → SSE 分片，最后 [DONE]", async () => {
   assert.equal(finishReason, "stop")
 })
 
+test("空 messages 直接 400，不打上游", async () => {
+  const loader = await loaderFor()
+  const fetchResponse = await loader.fetch(`${loader.baseURL}/chat/completions`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ model: "huoshan_deepseek_v4_1_flash", messages: [] }),
+  })
+  assert.equal(fetchResponse.status, 400)
+  const responseBody = await fetchResponse.json()
+  assert.match(responseBody.error.message, /messages/)
+})
+
+test("未知模型直接 404，不落到默认模型", async () => {
+  const loader = await loaderFor()
+  const fetchResponse = await loader.fetch(`${loader.baseURL}/chat/completions`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ model: "gpt-not-exist", messages: [{ role: "user", content: "hi" }] }),
+  })
+  assert.equal(fetchResponse.status, 404)
+  const responseBody = await fetchResponse.json()
+  assert.match(responseBody.error.message, /未知模型/)
+})
+
 test("端到端：工具轮 → 标准 tool_calls + finish_reason", async () => {
   fakeUpstream.setChatHandler((_requestBody, _requestObject, responseObject) => {
     responseObject.writeHead(200, { "content-type": "text/event-stream" })

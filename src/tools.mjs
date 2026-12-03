@@ -5,6 +5,17 @@ export const MARKER_OPEN = "<tool_call>"
 export const MARKER_CLOSE = "</tool_call>"
 const WRAPPER_RE = /<\/?tool_calls\s*>/gi
 
+function stripToolMarkup(text) {
+  return String(text ?? "")
+    .replace(/<tool_call(\s[^>]*)?>\s*([\s\S]*?)\s*<\/tool_call>/g, "")
+    .replace(/<invoke(\s[^>]*)?>\s*([\s\S]*?)\s*<\/invoke>/g, "")
+    .replace(WRAPPER_RE, "")
+    .replace(/```[a-zA-Z0-9_-]*[\s]*```/g, "")
+    .replace(/(^|\n)[ \t]*```[a-zA-Z0-9_-]*[ \t]*$/g, "$1")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
+}
+
 export function renderToolManual(tools) {
   if (!Array.isArray(tools) || !tools.length) return ""
   const lines = tools.map((toolDefinition) => {
@@ -40,6 +51,7 @@ export function createMarkerSplitter({ enabled = true } = {}) {
 
   const isMarkerPrefix = (tailText) =>
     MARKER_OPEN.startsWith(tailText) ||
+    "<tool_call".startsWith(tailText) ||
     "<tool_calls>".startsWith(tailText) ||
     "<invoke".startsWith(tailText) ||
     "<｜".startsWith(tailText)
@@ -54,7 +66,7 @@ export function createMarkerSplitter({ enabled = true } = {}) {
         return deltaText
       }
       if (markerIndex < 0) {
-        const markerCandidates = [MARKER_OPEN, "<tool_calls>", "<invoke"]
+        const markerCandidates = [MARKER_OPEN, "<tool_call", "<tool_calls>", "<invoke"]
           .map((markerText) => fullText.indexOf(markerText))
           .filter((candidateIndex) => candidateIndex >= 0)
         if (markerCandidates.length > 0) markerIndex = Math.min(...markerCandidates)
@@ -127,7 +139,7 @@ export function extractToolCalls(text, tools) {
     (tools || []).map((toolDefinition) => (toolDefinition?.function || toolDefinition || {}).name).filter(Boolean),
   )
   if (!availableToolNames.size || (!sourceText.includes("<tool_call") && !sourceText.includes("<invoke")))
-    return { calls: [], text: sourceText.replace(WRAPPER_RE, ""), rejected: [] }
+    return { calls: [], text: stripToolMarkup(sourceText), rejected: [] }
 
   const calls = []
   const rejected = []
@@ -206,7 +218,7 @@ export function extractToolCalls(text, tools) {
 
   return {
     calls,
-    text: remainingText.replace(/\n{3,}/g, "\n\n").trim(),
+    text: stripToolMarkup(remainingText),
     rejected,
   }
 }

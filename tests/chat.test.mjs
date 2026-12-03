@@ -261,7 +261,9 @@ test("取消：AbortSignal 一 abort，请求就断", async () => {
 })
 
 test("功能推荐卡片：不再返回空正文 + stop，改为明确错误", async () => {
+  let requestCount = 0
   sse((_requestBody, _requestObject, responseObject) => {
+    requestCount++
     responseObject.write(
       `data: ${JSON.stringify({
         success: true,
@@ -273,8 +275,42 @@ test("功能推荐卡片：不再返回空正文 + stop，改为明确错误", a
     )
   })
   const turnResult = await runTurn({ authorization: TOKEN, userId: "u1", messages: USER_MESSAGES })
+  assert.equal(requestCount, 1, "卡片不重试")
   assert.equal(turnResult.error, "上游返回功能推荐卡片，没有回答正文")
   assert.equal(turnResult.card, true)
+})
+
+test("只有思考没有正文：直接报错，不重试", async () => {
+  let requestCount = 0
+  sse((_requestBody, _requestObject, responseObject) => {
+    requestCount++
+    responseObject.write(frame("", { reasoningContent: "想" }))
+    responseObject.write(stopFrame())
+  })
+  const turnResult = await runTurn({ authorization: TOKEN, userId: "u1", messages: USER_MESSAGES })
+  assert.equal(requestCount, 1, "思考内容不触发空流重试")
+  assert.equal(turnResult.error, "上游只返回了思考内容，没有回答正文")
+})
+
+test("tool_choice=none：工具标记不进流式正文", async () => {
+  sse((_requestBody, _requestObject, responseObject) => {
+    responseObject.write(frame("先看"))
+    responseObject.write(frame('<tool_call>{"name":"read","arguments":{"path":"a"}}</tool_call>'))
+    responseObject.write(frame("后看", { finishReason: "stop" }))
+  })
+  const deltaTexts = []
+  const turnResult = await runTurn({
+    authorization: TOKEN,
+    userId: "u1",
+    messages: USER_MESSAGES,
+    tools: [],
+    stripToolMarkers: true,
+    onDelta: (deltaText) => deltaTexts.push(deltaText),
+  })
+  assert.equal(deltaTexts.join("").includes("<tool_call"), false)
+  assert.match(turnResult.text, /先看/)
+  assert.match(turnResult.text, /后看/)
+  assert.equal(turnResult.error, "")
 })
 
 test("空流：只重试一次，最终返回明确错误", async () => {
@@ -315,4 +351,45 @@ test("工具参数被拒：回灌一次原因，仍失败就报错", async () =>
   assert.equal(requestCount, 2, "只回灌一次，不无限重试")
   assert.match(turnResult.error, /工具调用被拒绝/)
   assert.match(turnResult.error, /path/)
+})
+
+test("多个工具调用里有一个被拒：回灌一次，仍失败就报错", async () => {
+  const multiToolDeclarations = [
+    {
+      type: "function",
+      function: {
+        name: "read",
+        description: "读文件",
+        parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+      },
+    },
+    {
+      type: "function",
+      function: {
+        name: "write",
+        description: "写文件",
+        parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
+      },
+    },
+  ]
+  let requestCount = 0
+  sse((_requestBody, _requestObject, responseObject) => {
+    requestCount++
+    responseObject.write(
+      frame(
+        '<tool_call>{"name":"read","arguments":{"path":"a"}}</tool_call>\n<tool_call>{"name":"write","arguments":{}}</tool_call>',
+        { finishReason: "stop" },
+      ),
+    )
+  })
+  const turnResult = await runTurn({
+    authorization: TOKEN,
+    userId: "u1",
+    messages: USER_MESSAGES,
+    tools: multiToolDeclarations,
+  })
+  assert.equal(requestCount, 2, "只回灌一次")
+  assert.match(turnResult.error, /工具调用被拒绝/)
+  assert.match(turnResult.error, /write/)
+  assert.equal(turnResult.toolCalls.length, 0, "有拒绝项时不返回部分工具调用")
 })

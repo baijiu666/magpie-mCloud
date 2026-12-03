@@ -156,3 +156,38 @@ test("兼容：裸 invoke 标签与 tool_call 属性名", () => {
   assert.equal(attributedCall.calls.length, 1)
   assert.deepEqual(JSON.parse(attributedCall.calls[0].arguments), { path: "c.txt" })
 })
+
+test("属性式 tool_call 不把标签当正文", () => {
+  const { calls, text } = extractToolCalls(
+    '<tool_call name="read">{"path":"a.txt"}</tool_call>',
+    toolDeclarations,
+  )
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].name, "read")
+  assert.equal(text, "")
+})
+
+test("切流：属性式 tool_call 也整段扣住", () => {
+  const splitter = createMarkerSplitter()
+  assert.equal(splitter.push('前文<tool_call name="read">'), "前文")
+})
+
+test("tool_choice=none 时工具标记不留在正文", () => {
+  const { calls, text } = extractToolCalls(
+    '先看\n<tool_call>{"name":"read","arguments":{"path":"a"}}</tool_call>\n后看',
+    [],
+  )
+  assert.equal(calls.length, 0)
+  assert.equal(text.includes("<tool_call"), false)
+  assert.match(text, /先看/)
+  assert.match(text, /后看/)
+})
+
+test("围栏里的 tool_call 解析后不留围栏", () => {
+  const { calls, text } = extractToolCalls(
+    '计划\n```xml\n<tool_call>{"name":"read","arguments":{"path":"a"}}</tool_call>\n```',
+    toolDeclarations,
+  )
+  assert.equal(calls.length, 1)
+  assert.equal(text, "计划")
+})

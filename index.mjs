@@ -358,6 +358,9 @@ export const LingxiPlugin = async () => {
 
             const wantsStream = parsedBody.stream !== false
             const modelId = String(parsedBody.model ?? "")
+            if (!Array.isArray(parsedBody.messages) || parsedBody.messages.length === 0) {
+              return jsonError(400, "messages 不能为空", CODES.invalidRequest)
+            }
             const tools = parsedBody.tool_choice === "none"
               ? []
               : (Array.isArray(parsedBody.tools) ? parsedBody.tools : [])
@@ -378,7 +381,7 @@ export const LingxiPlugin = async () => {
                   authorization: credential.authorization,
                   modelId,
                   signal: abortController.signal,
-                }).catch(() => "")
+                })
               }
             } catch (errorObject) {
               return errorResponse(errorObject)
@@ -394,6 +397,9 @@ export const LingxiPlugin = async () => {
                   `${modelId} 是${mediaName}生成模型，不走 /chat/completions；请使用对应的${mediaName}生成入口`,
                   CODES.invalidRequest,
                 )
+              }
+              if (!mediaModel) {
+                return jsonError(404, `未知模型：${modelId}`, CODES.modelNotFound)
               }
             }
 
@@ -426,6 +432,7 @@ export const LingxiPlugin = async () => {
                 userId,
                 messages: parsedBody.messages || [],
                 tools,
+                stripToolMarkers: parsedBody.tool_choice === "none",
                 attachment,
                 system: (parsedBody.messages || [])
                   .filter((messageEntry) => messageEntry?.role === "system")

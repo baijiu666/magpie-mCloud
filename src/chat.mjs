@@ -54,6 +54,7 @@ export async function runTurn(opts) {
     system = "",
     thinking = false,
     webSearch = false,
+    stripToolMarkers = false,
     sessionId = "",
     attachment,
     signal,
@@ -93,7 +94,7 @@ export async function runTurn(opts) {
       throw streamError
     }
 
-    const holdsToolOutput = tools.length > 0
+    const holdsToolOutput = tools.length > 0 || stripToolMarkers
     const splitter = createMarkerSplitter({ enabled: holdsToolOutput })
     let accumulatedText = ""
     let reasoning = ""
@@ -159,9 +160,12 @@ export async function runTurn(opts) {
       rejected.length === 0 &&
       !reminderUsed &&
       !emitted &&
+      !card &&
+      !nonAnswerCommand &&
+      !reasoning.trim() &&
       (heldOutput === "" || heldLooksBroken || !text.trim())
 
-    if (!error && tools.length > 0 && calls.length === 0 && rejected.length > 0 && !reminderUsed) {
+    if (!error && tools.length > 0 && rejected.length > 0 && !reminderUsed) {
       reminderUsed = true
       reminderText = `上一轮工具调用被拒绝：${rejected.join("；")}。请修正参数后只输出一次合法的 <tool_call> 标记。`
       continue
@@ -173,7 +177,7 @@ export async function runTurn(opts) {
       continue
     }
 
-    if (!error && !emitted && !text.trim() && calls.length === 0 && rejected.length === 0 && emptyRetryCount < 1) {
+    if (!error && !card && !nonAnswerCommand && !emitted && !text.trim() && calls.length === 0 && rejected.length === 0 && !reasoning.trim() && emptyRetryCount < 1) {
       emptyRetryCount++
       await sleepBeforeEmptyRetry(emptyRetryCount)
       continue
@@ -188,11 +192,13 @@ export async function runTurn(opts) {
     if (!finalError && nonAnswerCommand && !text.trim() && calls.length === 0) {
       finalError = `上游返回非回答指令（${nonAnswerCommand}），没有正文`
     }
-    if (!finalError && rejected.length > 0 && calls.length === 0 && !text.trim()) {
+    if (!finalError && rejected.length > 0) {
       finalError = `工具调用被拒绝：${rejected.join("；")}`
     }
-    if (!finalError && !text.trim() && calls.length === 0 && !reasoning.trim()) {
-      finalError = "上游没有返回正文"
+    if (!finalError && !text.trim() && calls.length === 0) {
+      finalError = reasoning.trim()
+        ? "上游只返回了思考内容，没有回答正文"
+        : "上游没有返回正文"
     }
 
     return {
