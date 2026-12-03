@@ -87,16 +87,26 @@ test("解析：没声明的工具名不执行（留在正文里让人看见）",
   assert.match(rejected.join(" "), /rm_rf/)
 })
 
-test("解析：参数缺必填项 → 拒绝，不交给客户端执行", () => {
+test("解析：参数缺必填项交给客户端校验，不在插件层拒绝", () => {
   const { calls, rejected } = extractToolCalls('<tool_call>{"name":"read","arguments":{"wrong":1}}</tool_call>', toolDeclarations)
-  assert.equal(calls.length, 0)
-  assert.match(rejected[0], /path/)
+  assert.equal(calls.length, 1)
+  assert.equal(rejected.length, 0)
 })
 
-test("参数校验：类型不对要说清楚", () => {
-  assert.equal(validateArguments('{"path":"a"}', toolDeclarations, "read"), "")
-  assert.match(validateArguments('{"path":123}', toolDeclarations, "read"), /应为 string/)
-  assert.match(validateArguments("not json", toolDeclarations, "read"), /不是合法 JSON/)
+test("参数校验只要求 JSON 对象", () => {
+  assert.equal(validateArguments('{"path":"a"}'), "")
+  assert.equal(validateArguments('{"path":123}'), "")
+  assert.match(validateArguments("not json"), /不是合法 JSON/)
+})
+
+test("非法 JSON 的拒绝原因可操作", () => {
+  const { calls, rejected } = extractToolCalls(
+    '<tool_call>{"name":"read","arguments":{"path":</tool_call>',
+    toolDeclarations,
+  )
+  assert.equal(calls.length, 0)
+  assert.match(rejected[0], /不是合法 JSON/)
+  assert.match(rejected[0], /read/)
 })
 
 test("兼容包裹层 <tool_calls>", () => {
@@ -104,33 +114,9 @@ test("兼容包裹层 <tool_calls>", () => {
   assert.equal(calls.length, 1)
 })
 
-test("参数校验：嵌套对象与数组的必填/类型也要查", () => {
-  const nestedTools = [
-    {
-      type: "function",
-      function: {
-        name: "update",
-        parameters: {
-          type: "object",
-          properties: {
-            config: {
-              type: "object",
-              properties: {
-                timeout: { type: "number" },
-                tags: { type: "array", items: { type: "string" } },
-              },
-              required: ["timeout"],
-            },
-          },
-          required: ["config"],
-        },
-      },
-    },
-  ]
-  assert.match(validateArguments('{"config":{}}', nestedTools, "update"), /config\.timeout/)
-  assert.match(validateArguments('{"config":{"timeout":"1"}}', nestedTools, "update"), /config\.timeout/)
-  assert.match(validateArguments('{"config":{"timeout":1,"tags":[1]}}', nestedTools, "update"), /tags\[0\]/)
-  assert.equal(validateArguments('{"config":{"timeout":1,"tags":["a"]}}', nestedTools, "update"), "")
+test("嵌套参数不在插件层校验", () => {
+  assert.equal(validateArguments('{"config":{}}'), "")
+  assert.equal(validateArguments('{"config":{"timeout":"1","tags":[1]}}'), "")
 })
 
 test("兼容：tool_call 里的 invoke/parameter 标签", () => {

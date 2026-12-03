@@ -151,7 +151,7 @@ export function extractToolCalls(text, tools) {
       return
     }
     const argumentsJson = typeof argumentValue === "string" ? argumentValue : JSON.stringify(argumentValue ?? {})
-    const argumentError = validateArguments(argumentsJson, tools, resolvedName)
+    const argumentError = validateArguments(argumentsJson)
     if (argumentError) {
       rejected.push(`${resolvedName}：${argumentError}`)
       return
@@ -201,7 +201,7 @@ export function extractToolCalls(text, tools) {
     }
     const parsedValue = parsedJsonObject(body)
     if (!parsedValue) {
-      rejected.push(String(body || "").trim().slice(0, 120))
+      rejected.push(`${attributeName || "(无名)"}：工具调用内容不是合法 JSON：${String(body || "").trim().slice(0, 120)}`)
       return ""
     }
     const toolName = parsedValue.name || parsedValue.tool || parsedValue.function?.name || attributeName
@@ -223,49 +223,7 @@ export function extractToolCalls(text, tools) {
   }
 }
 
-function actualTypeOf(value) {
-  if (Array.isArray(value)) return "array"
-  if (value === null) return "null"
-  return typeof value
-}
-
-function validateValue(value, schema, path) {
-  if (!schema || typeof schema !== "object" || value === undefined) return ""
-  const declaredType = schema.type ? String(schema.type) : ""
-  const actualType = actualTypeOf(value)
-  if (declaredType) {
-    const typeMatches =
-      declaredType === actualType ||
-      (declaredType === "number" && actualType === "number") ||
-      (declaredType === "integer" && actualType === "number" && Number.isInteger(value)) ||
-      (declaredType === "object" && actualType === "object") ||
-      (declaredType === "string" && actualType === "string")
-    if (!typeMatches) {
-      const label = path || "参数"
-      return `参数 ${label} 应为 ${declaredType}，实际是 ${actualType}`
-    }
-  }
-  if (actualType === "object" && schema.properties) {
-    for (const requiredKey of schema.required || []) {
-      if (value[requiredKey] === undefined) {
-        return `缺少必填参数 ${path ? `${path}.${requiredKey}` : requiredKey}`
-      }
-    }
-    for (const [propertyKey, propertySchema] of Object.entries(schema.properties)) {
-      const propertyError = validateValue(value[propertyKey], propertySchema, path ? `${path}.${propertyKey}` : propertyKey)
-      if (propertyError) return propertyError
-    }
-  }
-  if (actualType === "array" && schema.items) {
-    for (let itemIndex = 0; itemIndex < value.length; itemIndex++) {
-      const itemError = validateValue(value[itemIndex], schema.items, `${path}[${itemIndex}]`)
-      if (itemError) return itemError
-    }
-  }
-  return ""
-}
-
-export function validateArguments(argsJson, tools, name) {
+export function validateArguments(argsJson) {
   let argumentObject
   try {
     argumentObject = typeof argsJson === "string" ? JSON.parse(argsJson) : argsJson
@@ -274,11 +232,5 @@ export function validateArguments(argsJson, tools, name) {
   }
   if (!argumentObject || typeof argumentObject !== "object" || Array.isArray(argumentObject))
     return "参数必须是 JSON 对象"
-
-  const toolDefinition = (tools || []).find(
-    (toolEntry) => (toolEntry?.function || toolEntry || {}).name === name,
-  )
-  const parameterSchema = (toolDefinition?.function || toolDefinition || {}).parameters
-  if (!parameterSchema || typeof parameterSchema !== "object") return ""
-  return validateValue(argumentObject, parameterSchema, "")
+  return ""
 }

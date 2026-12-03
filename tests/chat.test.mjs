@@ -324,7 +324,7 @@ test("空流：只重试一次，最终返回明确错误", async () => {
   assert.equal(turnResult.error, "上游没有返回正文")
 })
 
-test("工具参数被拒：回灌一次原因，仍失败就报错", async () => {
+test("未知工具被拒：回灌一次原因，仍失败就报错", async () => {
   const toolDeclarations = [
     {
       type: "function",
@@ -339,7 +339,7 @@ test("工具参数被拒：回灌一次原因，仍失败就报错", async () =>
   sse((_requestBody, _requestObject, responseObject) => {
     requestCount++
     responseObject.write(
-      frame('<tool_call>{"name":"read","arguments":{"path":123}}</tool_call>', { finishReason: "stop" }),
+      frame('<tool_call>{"name":"rm_rf","arguments":{}}</tool_call>', { finishReason: "stop" }),
     )
   })
   const turnResult = await runTurn({
@@ -350,10 +350,10 @@ test("工具参数被拒：回灌一次原因，仍失败就报错", async () =>
   })
   assert.equal(requestCount, 2, "只回灌一次，不无限重试")
   assert.match(turnResult.error, /工具调用被拒绝/)
-  assert.match(turnResult.error, /path/)
+  assert.match(turnResult.error, /rm_rf/)
 })
 
-test("多个工具调用里有一个被拒：回灌一次，仍失败就报错", async () => {
+test("多个工具调用里有一个未知工具：回灌一次，仍失败就报错", async () => {
   const multiToolDeclarations = [
     {
       type: "function",
@@ -363,21 +363,13 @@ test("多个工具调用里有一个被拒：回灌一次，仍失败就报错",
         parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
       },
     },
-    {
-      type: "function",
-      function: {
-        name: "write",
-        description: "写文件",
-        parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
-      },
-    },
   ]
   let requestCount = 0
   sse((_requestBody, _requestObject, responseObject) => {
     requestCount++
     responseObject.write(
       frame(
-        '<tool_call>{"name":"read","arguments":{"path":"a"}}</tool_call>\n<tool_call>{"name":"write","arguments":{}}</tool_call>',
+        '<tool_call>{"name":"read","arguments":{"path":"a"}}</tool_call>\n<tool_call>{"name":"rm_rf","arguments":{}}</tool_call>',
         { finishReason: "stop" },
       ),
     )
@@ -390,6 +382,6 @@ test("多个工具调用里有一个被拒：回灌一次，仍失败就报错",
   })
   assert.equal(requestCount, 2, "只回灌一次")
   assert.match(turnResult.error, /工具调用被拒绝/)
-  assert.match(turnResult.error, /write/)
+  assert.match(turnResult.error, /rm_rf/)
   assert.equal(turnResult.toolCalls.length, 0, "有拒绝项时不返回部分工具调用")
 })
