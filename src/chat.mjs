@@ -1,5 +1,5 @@
 import { UpstreamError, postChat } from "./api.mjs"
-import { DEFAULT_BUDGET, buildDialogue, buildSystemPrompt } from "./prompt.mjs"
+import { DEFAULT_BUDGET, DEFAULT_HISTORY_BUDGET, buildPromptText, buildTurnPayload } from "./prompt.mjs"
 import { OVER_LIMIT_CODE, appendDelta, parseFrame, readSse } from "./protocol.mjs"
 import { TOOL_CALL_REMINDER, createMarkerSplitter, extractToolCalls } from "./tools.mjs"
 
@@ -64,18 +64,19 @@ export async function runTurn(opts) {
   } = opts
 
   let budget = Number(opts.budget) || DEFAULT_BUDGET
+  let historyBudget = Number(opts.historyBudget) || DEFAULT_HISTORY_BUDGET
   let reminderUsed = false
   let reminderText = ""
   let emptyRetryCount = 0
   const maxRetry = 2
 
   for (let attempt = 0; ; attempt++) {
-    const dialogue = buildDialogue(messages, { budget })
-    const promptText = buildSystemPrompt({ system, tools }) + (reminderText ? `\n\n${reminderText}` : "")
+    const { historyText, dialogueText } = buildTurnPayload(messages, { historyBudget, turnBudget: budget })
+    const promptText = buildPromptText({ system, tools, historyText, reminderText })
     const { res: upstreamResponse } = await postChat({
       authorization,
       userId,
-      dialogue,
+      dialogue: dialogueText,
       prompt: promptText,
       thinking,
       webSearch,
@@ -144,6 +145,7 @@ export async function runTurn(opts) {
 
     if (error && code === OVER_LIMIT_CODE && !emitted && attempt < maxRetry && budget > 2000) {
       budget = Math.max(2000, Math.floor(budget / 2))
+      historyBudget = Math.max(2000, Math.floor(historyBudget / 2))
       continue
     }
 
@@ -212,8 +214,9 @@ export async function runTurn(opts) {
       nonAnswerCommand,
       rejected,
       budget,
+      historyBudget,
       promptText,
-      dialogueText: dialogue,
+      dialogueText,
     }
   }
 }

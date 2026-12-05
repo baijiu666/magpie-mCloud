@@ -14,7 +14,7 @@ import { accountLabel, isExpired, maskPhone, normalizeCredential } from "./src/c
 import { CODES, errorResponse, jsonError, notImplemented, signInRequired } from "./src/errors.mjs"
 import { ICON } from "./src/icon.mjs"
 import { PROVIDER, PROVIDER_NAME, fallbackModels, fromAccountConfig } from "./src/models.mjs"
-import { DEFAULT_BUDGET } from "./src/prompt.mjs"
+import { DEFAULT_BUDGET, DEFAULT_HISTORY_BUDGET } from "./src/prompt.mjs"
 import { formatTokens, readTokenBenefit } from "./src/usage.mjs"
 import { ATTACH, dataUrlToBuffer, imageUrlOf, uploadName, uploadToCloud } from "./src/upload.mjs"
 
@@ -440,6 +440,7 @@ export const LingxiPlugin = async () => {
                   .join("\n\n"),
                 thinking: settings.thinking,
                 budget: dialogueBudgetFor(settings.context),
+                historyBudget: DEFAULT_HISTORY_BUDGET,
                 webSearch: true,
                 signal: abortController.signal,
                 ...hooks,
