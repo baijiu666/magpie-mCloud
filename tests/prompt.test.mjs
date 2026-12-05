@@ -101,6 +101,19 @@ test("历史进 prompt：只有一轮时历史为空", () => {
   assert.equal(payload.dialogueText, "用户：只有一个问题")
 })
 
+test("历史进 prompt：预算比省略标记还短时，不返回整段历史", () => {
+  const payload = buildTurnPayload(
+    [
+      { role: "user", content: "旧".repeat(4000) },
+      { role: "assistant", content: "旧回答" },
+      { role: "user", content: "最后一问" },
+    ],
+    { historyBudget: 5 },
+  )
+  assert.ok(payload.historyText.length <= 5)
+  assert.equal(payload.historyText, HISTORY_OMITTED_MARK.slice(0, 5))
+})
+
 test("prompt 顺序：system 在最前，其次是历史，最后是提醒", () => {
   const promptText = buildPromptText({
     system: "系统提示",
