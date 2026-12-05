@@ -147,6 +147,7 @@ export function buildHistoryText(messages, { budget = DEFAULT_HISTORY_BUDGET } =
   const historyText = historyMessages.map((messageRecord) => renderMessage(messageRecord)).filter(Boolean).join(MESSAGE_SEPARATOR)
   if (historyText.length <= characterBudget) return historyText
   const availableLength = Math.max(0, characterBudget - HISTORY_OMITTED_MARK.length - MESSAGE_SEPARATOR.length)
+  if (!availableLength) return HISTORY_OMITTED_MARK.slice(0, characterBudget)
   return `${HISTORY_OMITTED_MARK}${MESSAGE_SEPARATOR}${historyText.slice(-availableLength)}`
 }
 
