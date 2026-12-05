@@ -1,6 +1,8 @@
 import { renderToolManual } from "./tools.mjs"
 
 export const DEFAULT_BUDGET = 14000
+export const DEFAULT_HISTORY_BUDGET = 840000
+export const HISTORY_OMITTED_MARK = "…[更早的历史已省略]…"
 
 export function contentToText(content) {
   if (content == null) return ""
@@ -132,4 +134,40 @@ export function buildSystemPrompt({ system = "", tools = [] } = {}) {
     parts.push("需要动手时直接输出工具调用标记，不要只描述你要做什么；拿不到工具结果就不要编造结果。")
   }
   return parts.join("\n\n")
+}
+
+export function buildHistoryText(messages, { budget = DEFAULT_HISTORY_BUDGET } = {}) {
+  const characterBudget = Math.max(1, Number(budget) || DEFAULT_HISTORY_BUDGET)
+  const messageList = (Array.isArray(messages) ? messages : []).filter(
+    (messageRecord) => messageRecord && messageRecord.role && messageRecord.role !== "system",
+  )
+  const lastUserIndex = messageList.findLastIndex((messageRecord) => messageRecord.role === "user")
+  if (lastUserIndex <= 0) return ""
+  const historyMessages = messageList.slice(0, lastUserIndex)
+  const historyText = historyMessages.map((messageRecord) => renderMessage(messageRecord)).filter(Boolean).join(MESSAGE_SEPARATOR)
+  if (historyText.length <= characterBudget) return historyText
+  const availableLength = Math.max(0, characterBudget - HISTORY_OMITTED_MARK.length - MESSAGE_SEPARATOR.length)
+  return `${HISTORY_OMITTED_MARK}${MESSAGE_SEPARATOR}${historyText.slice(-availableLength)}`
+}
+
+export function buildCurrentTurnText(messages, { budget = DEFAULT_BUDGET } = {}) {
+  const messageList = (Array.isArray(messages) ? messages : []).filter(
+    (messageRecord) => messageRecord && messageRecord.role && messageRecord.role !== "system",
+  )
+  const lastUserIndex = messageList.findLastIndex((messageRecord) => messageRecord.role === "user")
+  const currentTurnStart = lastUserIndex < 0 ? 0 : lastUserIndex
+  return buildDialogue(messageList.slice(currentTurnStart), { budget })
+}
+
+export function buildTurnPayload(messages, { historyBudget = DEFAULT_HISTORY_BUDGET, turnBudget = DEFAULT_BUDGET } = {}) {
+  return {
+    historyText: buildHistoryText(messages, { budget: historyBudget }),
+    dialogueText: buildCurrentTurnText(messages, { budget: turnBudget }),
+  }
+}
+
+export function buildPromptText({ system = "", tools = [], historyText = "", reminderText = "" } = {}) {
+  return [buildSystemPrompt({ system, tools }), String(historyText || "").trim(), String(reminderText || "").trim()]
+    .filter(Boolean)
+    .join("\n\n")
 }

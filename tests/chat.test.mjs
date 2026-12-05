@@ -80,7 +80,7 @@ test("请求体：账号、渠道、思考/搜索布尔位、h5 版本都写全"
   assert.equal(sentRequest.headers.authorization, TOKEN)
 })
 
-test("历史会压进 dialogue：用户/助手/工具结果都带标记", async () => {
+test("历史进 prompt，当前轮进 dialogue：用户/助手/工具结果都带标记", async () => {
   sse((_requestBody, _requestObject, responseObject) => {
     responseObject.write(frame("好", { finishReason: "stop" }))
   })
@@ -94,11 +94,12 @@ test("历史会压进 dialogue：用户/助手/工具结果都带标记", async 
       { role: "user", content: "那它写了什么" },
     ],
   })
-  const dialoguePrompt = fakeUpstream.chats().at(-1).body.dialogueInput.dialogue
-  assert.match(dialoguePrompt, /读 a.txt/)
-  assert.match(dialoguePrompt, /【工具调用 id=c1 name=read】/)
-  assert.match(dialoguePrompt, /内容是 hello/)
-  assert.match(dialoguePrompt, /那它写了什么$/)
+  const sentDialogueInput = fakeUpstream.chats().at(-1).body.dialogueInput
+  assert.match(sentDialogueInput.prompt, /读 a.txt/)
+  assert.match(sentDialogueInput.prompt, /【工具调用 id=c1 name=read】/)
+  assert.match(sentDialogueInput.prompt, /内容是 hello/)
+  assert.match(sentDialogueInput.dialogue, /那它写了什么$/)
+  assert.ok(!sentDialogueInput.dialogue.includes("读 a.txt"), "上一轮不该再压进 dialogue")
 })
 
 test("最后一条是工具结果时补一句让模型回答", () => {
