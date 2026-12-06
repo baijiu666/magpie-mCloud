@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 import {
   accountModels,
   ensureModel,
@@ -202,12 +203,14 @@ export const LingxiPlugin = async () => {
   return {
     async config(providerConfig) {
       providerConfig.provider ??= {}
+      const PROVIDER_WEBSITE = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")).magpie.providers.mcloud.website
       providerConfig.provider[PROVIDER] ??= {
         name: PROVIDER_NAME,
         npm: PROVIDER_SDK,
         api: AI_BASE,
         models: fallbackModels(),
       }
+      providerConfig.provider[PROVIDER].website ??= PROVIDER_WEBSITE
     },
 
     auth: {
