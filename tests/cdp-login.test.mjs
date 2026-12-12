@@ -29,7 +29,8 @@ test("启动参数：独立 profile + 调试端口 + 登录页，且不影响用
   assert.ok(args.includes("--remote-debugging-port=9222"))
   assert.ok(args.includes("--remote-allow-origins=*"))
   assert.ok(args.some((launchArgument) => launchArgument.startsWith("--user-data-dir=C:\\tmp\\p")), "必须用独立 profile")
-  assert.ok(args.includes("--disable-blink-features=AutomationControlled"), "必须关掉 navigator.webdriver")
+  assert.ok(!args.includes("--disable-blink-features=AutomationControlled"), "不能带会触发 Chrome 不受支持标记横幅的开关")
+  assert.ok(args.includes("--exclude-switches=enable-automation"), "必须排除自动化开关")
   assert.ok(!args.includes("--enable-automation"), "不能打开自动化标志")
   assert.ok(args.includes("--no-first-run"))
   assert.ok(args.includes("--no-default-browser-check"))
@@ -62,7 +63,7 @@ test("登录窗口：临时 profile 建在系统临时目录，启动失败后�
             }
           },
         }),
-      /登录窗口没起来：浏览器进程已退出/,
+      /浏览器调试端口没起来：浏览器进程已退出/,
     )
     assert.ok(profileExistedAtLaunch, "启动浏览器前必须建好临时 profile")
     const profilePath = temporaryLoginProfileOf(launchedArguments)

@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process"
 import fileSystem from "node:fs"
 import operatingSystem from "node:os"
 import path from "node:path"
+import { findChromiumBrowser, prepareBrowserPage } from "./browser-runtime.mjs"
 
 let cachedSpawnFunction = null
 async function getSpawnFunction() {
@@ -314,6 +315,10 @@ export function findBrowser(env = process.env, options = {}) {
   const homeDirectory = options.homeDirectory || operatingSystem.homedir()
   const configuredBrowserPath = String(env.MCLOUD_BROWSER_EXE || "").trim()
   if (configuredBrowserPath) return fileExists(configuredBrowserPath) ? configuredBrowserPath : ""
+  if (env === process.env && !options.platform && !options.fileExists) {
+    const unified = findChromiumBrowser({ platform: platformName, env, homeDirectory, overridePath: configuredBrowserPath })
+    if (unified) return unified
+  }
   const candidateEntry = browserCandidates({
     platform: platformName,
     env,
@@ -404,7 +409,7 @@ export function launchArgs({ port, profile, url = LOGIN_PAGE }) {
     `--remote-debugging-port=${port}`,
     "--remote-allow-origins=*",
     `--user-data-dir=${profile}`,
-    "--disable-blink-features=AutomationControlled",
+    "--exclude-switches=enable-automation",
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-features=Translate",
@@ -555,17 +560,21 @@ function connect(url) {
   })
 }
 
-async function readDevToolsEndpoint(profile, hasBrowserExited) {
+async function readDevToolsEndpoint(profile, browserProcess) {
   const activePortPath = path.join(profile, "DevToolsActivePort")
   const deadline = Date.now() + 20000
+  let launcherExitedAt = 0
   for (;;) {
-    if (hasBrowserExited()) throw new Error("登录窗口没起来：浏览器进程已退出")
     try {
       const [portLine = "", websocketPathLine = ""] = fileSystem.readFileSync(activePortPath, "utf8").split(/\r?\n/)
       const debugPort = Number(portLine)
       const websocketPath = websocketPathLine.trim()
       if (Number.isInteger(debugPort) && debugPort > 0 && websocketPath) return { debugPort, websocketPath }
     } catch {}
+    if (browserProcess.exitCode !== null) {
+      if (!launcherExitedAt) launcherExitedAt = Date.now()
+      if (Date.now() - launcherExitedAt > 1500) throw new Error("浏览器调试端口没起来：浏览器进程已退出")
+    }
     if (Date.now() > deadline) throw new Error("浏览器调试端口没起来（可能被安全软件拦了）")
     await sleep(250)
   }
@@ -634,15 +643,12 @@ export async function startLoginWindow({ url = LOGIN_PAGE, env = process.env, sp
     fileSystem.rmSync(profile, { recursive: true, force: true })
     throw spawnError
   }
-  let browserExited = false
-  browserProcess.on("exit", () => {
-    browserExited = true
-  })
-  browserProcess.on("error", () => {
-    browserExited = true
-  })
-
+  let debugPort
+  let browserLevelClient
+  let stealthPage
   const stopWindow = () => {
+    try { stealthPage?.close() } catch {}
+    try { browserLevelClient?.close() } catch {}
     try {
       if (process.platform === "win32" && browserProcess.pid) {
         spawnFunction("taskkill", ["/PID", String(browserProcess.pid), "/T", "/F"], { stdio: "ignore" })
@@ -657,15 +663,24 @@ export async function startLoginWindow({ url = LOGIN_PAGE, env = process.env, sp
     }, 1500)
   }
 
-  let debugPort
-  let browserLevelClient
   try {
-    const debuggerEndpoint = await readDevToolsEndpoint(profile, () => browserExited)
+    const debuggerEndpoint = await readDevToolsEndpoint(profile, browserProcess)
     debugPort = debuggerEndpoint.debugPort
     browserLevelClient = await connect(`ws://127.0.0.1:${debugPort}${debuggerEndpoint.websocketPath}`)
+    stealthPage = await prepareBrowserPage({ port: debugPort, url })
   } catch (startupError) {
     stopWindow()
     throw startupError
+  }
+
+  let closedConnectionCount = 0
+  const debugPortAlive = async () => {
+    try {
+      const response = await fetch(`http://127.0.0.1:${debugPort}/json/version`)
+      return response.ok
+    } catch {
+      return false
+    }
   }
 
   return {
@@ -677,7 +692,12 @@ export async function startLoginWindow({ url = LOGIN_PAGE, env = process.env, sp
       let lastFailureReason = "还没读到登录态"
       try {
         for (;;) {
-          if (browserExited) return { ok: false, reason: "登录窗口被关闭了，登录没完成" }
+          if (!(await debugPortAlive())) {
+            closedConnectionCount += 1
+            if (closedConnectionCount >= 2) return { ok: false, reason: "登录窗口被关闭了，登录没完成" }
+          } else {
+            closedConnectionCount = 0
+          }
           if (Date.now() > deadline) return { ok: false, reason: `等了 ${Math.round(timeoutMs / 1000)} 秒还没登录成功` }
 
           const credentialCandidates = await pageCredentialCandidates(debugPort)

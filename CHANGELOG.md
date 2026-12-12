@@ -1,5 +1,31 @@
 # CHANGELOG
 
+## 0.1.22 — 2026-12-12
+
+额度判定补上「已用尽 / 无可用额度」两态（`src/usage.mjs` 的 `tokenWindowFromBenefit`）。
+
+- 授予为 0、有已用 → 文字窗口「已用尽」；授予为 0、无已用 → 「无可用额度」。原实现先走余额分支，`granted === 0` 时输出 `balance: 0`，这两行永远不可达。
+- 余额窗口只在没有总量、给了余额时出现；授予为 0 不再进余额分支。
+- `tools/gen-package.mjs` 改为只重写 `package.json` 的 `magpie.icon`，版本号与 `magpie.providers` 等字段取现有清单（原脚本内嵌 0.1.19 的旧清单，跑一次会抹掉 providers 与版本）。
+- 验证：`node --test` 154 项全绿（`tests/usage.test.mjs` 覆盖授予为 0 的两态与 500 组随机不变量）；`node tools/check.mjs` 全部通过。
+
+## 0.1.21 — 2026-12-12
+
+额度卡片按宿主窗口契约重写（`src/usage.mjs` 与 `index.mjs` 的 `usage` 钩子）。
+
+- Token 画条窗口不再给 `display`（宿主不读画条窗口的 `display`），删除 `formatTokens` 文案函数。
+- `readTokenBenefit` 保留缺失字段为 `null`，不再把缺失的 `benefitValue` / `benefitUsed` 写成 0。
+- `used` 只 clamp 下限；超支时百分比可大于 100，不再截断。
+- 有总量时一律画条，`amount` 缺失由 `granted - balance` 反推；总量与已用都缺时给文字窗口「未提供额度数据」。
+- 没有总量、只有剩余时给余额窗口 `{ name, unit, balance, balanceText }`；授予为负给「未设上限」。
+- 新增 `tests/usage.test.mjs`（8 项）。
+
+## 0.1.20 — 2026-12-06
+
+- 修复登录窗口误报「登录窗口没起来：浏览器进程已退出」：Chrome 启动器进程在 3–5 秒后退出不再判定为失败，以调试端口 `DevToolsActivePort` 可用为准。
+- 登录窗关闭判定改为探测调试端口，连续两次不可用才返回「登录窗口被关闭了」。
+- 已实测：Chrome 158 启动 348 ms 后调试端口就绪，启动器 4.6 秒后退出；修复后能正常启动并连上 CDP。
+
 ## 0.1.19 — 2026-12-05
 
 - **历史从 `dialogue` 挪到 `prompt`**：`dialogue` 的字符上限按模型校验，数值等于该模型的 `maxInputLength`（DeepSeek-V4.1-Flash 39500 通过、40000 返回 `10030301`；九天大模型 8555 通过、12034 返回 `10030301`；Qwen3.8-Max 45000 通过）。`prompt` 不参与这个校验：13 个模型在 `prompt` 放 45000 字符时全部正常回答，包括只声明 9000 的九天大模型。`prompt` 也更快：同样 16000 字符，放 `dialogue` 要 13.6 秒，放 `prompt` 要 4.2 秒。

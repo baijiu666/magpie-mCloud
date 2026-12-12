@@ -188,6 +188,18 @@ blockType:"tool" → toolCode / subToolCode → toolCallId → title / content /
 
 MClaw 另外用一份 token。余额字段与灵犀相同，都是 `RHR135`。两个通道共用同一份余额。
 
+额度卡片窗口映射（`src/usage.mjs` 的 `tokenWindowFromBenefit`）：
+
+| 项 | 结论 | 来源 |
+|---|---|---|
+| 主源 | 只有 `queryAvailableBenefitV2`（`RHR135`） | 实测 |
+| `benefitValue` | 授予总量 `limit` | 实测 |
+| `benefitUsed` | 已用 `amount` | 实测 |
+| 剩余 | `benefitValue - benefitUsed`，前端公式，不是接口字段；只在 `benefitUsed` 缺失时用于反推 `amount` | 反推 |
+| 单位词 | 接口没有 `unit` 字段；取界面原文 `Token` | 侧栏文案「本月 Token 已消耗」 |
+| 卡片形状 | 有总量时画条，不给 `display`；没有总量、只有剩余时给余额窗口 `{ balance, balanceText }` | 宿主契约 1.5 / 8.2 |
+
+
 ## 八、附件
 
 上游的 `dialogueInput.attachment.fileList[]` 只认个人云盘里的 fileId。base64 和外链一律无效。因此必须先把文件传进用户自己的云盘，目录是 `AI空间/AI助手/对话文件`，与 App 一致。上传步骤如下：

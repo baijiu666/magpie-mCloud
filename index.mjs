@@ -14,9 +14,10 @@ import { generateImages } from "./src/images.mjs"
 import { accountLabel, isExpired, maskPhone, normalizeCredential } from "./src/credential.mjs"
 import { CODES, errorResponse, jsonError, notImplemented, signInRequired } from "./src/errors.mjs"
 import { ICON } from "./src/icon.mjs"
+import { EXPORT_ACTION_ID, exportAccountsMessage, withExportAction } from "./src/export-accounts.mjs"
 import { PROVIDER, PROVIDER_NAME, fallbackModels, fromAccountConfig } from "./src/models.mjs"
 import { DEFAULT_BUDGET, DEFAULT_HISTORY_BUDGET } from "./src/prompt.mjs"
-import { formatTokens, readTokenBenefit } from "./src/usage.mjs"
+import { readTokenBenefit, tokenWindowFromBenefit } from "./src/usage.mjs"
 import { ATTACH, dataUrlToBuffer, imageUrlOf, uploadName, uploadToCloud } from "./src/upload.mjs"
 
 const PROVIDER_SDK = "@ai-sdk/openai-compatible"
@@ -199,7 +200,7 @@ function attachmentFailure(attachmentError) {
   )
 }
 
-export const LingxiPlugin = async () => {
+export const LingxiPlugin = async (_input = {}, options = {}) => {
   return {
     async config(providerConfig) {
       providerConfig.provider ??= {}
@@ -591,36 +592,35 @@ export const LingxiPlugin = async () => {
           try {
             failureMessage = JSON.parse(failureText)?.error?.message || ""
           } catch {}
-          return { error: failureMessage || "灵犀令牌不可用，请重新登录", signIn: "expired" }
+          return withExportAction({ error: failureMessage || "灵犀令牌不可用，请重新登录", signIn: "expired" })
         }
         const activeCredential = credentialState.credential
         const expired = isExpired(activeCredential)
         const until = activeCredential.expiresAt || undefined
 
-        let tokenWindow = null
+        let tokenWindows = []
         try {
           const userId = await ensureUserId({ authorization: activeCredential.authorization })
           const tokenBenefit = await readTokenBenefit({ authorization: activeCredential.authorization, userId })
-          if (tokenBenefit.granted > 0) {
-            const usedPercent = Math.round((tokenBenefit.used / tokenBenefit.granted) * 10000) / 100
-            tokenWindow = {
-              name: "Token",
-              used: usedPercent,
-              amount: tokenBenefit.used,
-              limit: tokenBenefit.granted,
-              unit: "Token",
-              display: `剩余 ${formatTokens(tokenBenefit.balance)}`,
-            }
-          }
+          tokenWindows = [tokenWindowFromBenefit(tokenBenefit)]
         } catch {}
 
-        return {
+        return withExportAction({
           plan: PROVIDER_NAME,
           user: accountLabel(activeCredential) || undefined,
           until,
           renew: "off",
           signIn: expired ? "expired" : "kept",
-          windows: tokenWindow ? [tokenWindow] : [],
+          windows: tokenWindows,
+        })
+      },
+
+      async action(_getAuth, _provider, { id: actionId } = {}) {
+        if (actionId !== EXPORT_ACTION_ID) return { message: `未知动作：${String(actionId ?? "")}` }
+        try {
+          return exportAccountsMessage({ providers: [PROVIDER], home: options.homeDirectory })
+        } catch (error) {
+          return { message: `导出失败：${String(error?.message ?? error).slice(0, 280)}` }
         }
       },
     },
